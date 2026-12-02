@@ -13,7 +13,7 @@
   <main>
     <header><div><h1>Smart house heating</h1><p>Implemented dashboard card · simulated Home Assistant data</p></div><div class="tools"><label>Language <select id="language"><option value="en">English</option><option value="nl">Nederlands</option></select></label><label>Data <select id="condition"><option value="ready">Full plan</option><option value="limited">Partial prices</option><option value="stale">Expired prices</option><option value="missing">No prices</option></select></label><button id="theme">Light theme</button></div></header>
     <smart-house-heating-card id="preview"></smart-house-heating-card>
-    <footer>No connection to a Home Assistant installation. Preview controls affect only simulated values.</footer>
+    <footer>No connection to a Home Assistant installation. Example switch pattern: 08:00, 10:00 and 14:00. These are simulated values, not live predictions.</footer>
   </main>
   <script type="module">
     import '../custom_components/smart_house_heating/frontend/smart-house-heating-card.js';
@@ -24,12 +24,15 @@
     const start=new Date();start.setUTCMinutes(0,0,0);
     const generated=new Date();
     const hour=3600000;
+    // Match the supplied website example, independently of when this preview opens.
+    const localHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Amsterdam',hour:'2-digit',hour12:false}).format(start));
+    const firstSwitch=(8-localHour+24)%24||24;
     const iso=(offset)=>new Date(start.getTime()+offset*hour).toISOString();
     const names={hp:'Heat pump (Airco)',gas:'Gas/CV heating',hybrid:'Hybrid'};
     const gasPrice=1.718;
     const slots=Array.from({length:24},(_,index)=>{
-      const strategy=index>=16&&index<18||index>=22?'gas':'hp';
-      const electricity_price=strategy==='gas'?(index>=22?1.027:1.022):(index>=18?0.861:0.482);
+      const strategy=index>=firstSwitch&&index<firstSwitch+2||index>=firstSwitch+6?'gas':'hp';
+      const electricity_price=strategy==='gas'?(index>=firstSwitch+6?1.027:1.022):(index>=firstSwitch+2?0.861:0.482);
       const outside_temperature=9-Math.min(index,20)*0.05;
       const cop=4.88-(9-outside_temperature)*0.15;
       const heat_demand_kw=2.1;
