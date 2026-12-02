@@ -131,16 +131,30 @@ The plan has hourly price slots. Its current target is recomputed every minute, 
 
 ## Dashboard
 
-The MVP installs native Home Assistant configuration flows and entities. It does not ship a custom dashboard or a visual timeline card. Any proposed visual plan/dashboard is a design preview until implemented. The current Forward plan entity provides the data; Home Assistant's own cards provide the overview.
+The integration includes the **Smart house heating** dashboard card. It is loaded automatically when the integration starts, separately from the configuration screens. After updating, restart Home Assistant and refresh the browser/app so it loads the new version.
 
-Add the entities with Home Assistant's dashboard editor:
+Add the card entirely through Home Assistant's dashboard editor:
 
 1. Open a dashboard and choose **Edit dashboard → Add card**.
-2. Select an **Entities** card and give it a name such as Heating plan.
-3. Use the entity picker to add Electricity price, Gas price, Heat pump heat price, Gas/CV heat price, Recommended source, Forward plan, Plan status and Control status from your Smart house heating device.
-4. Add Automatic heating control only when you want its explicit enable/pause switch on the dashboard.
+2. Select **Smart house heating** in the community/custom card picker.
+3. Use its visual editor to select the zone's **Forward plan** sensor and, optionally, a title.
+4. Leave the control button hidden for advice only. Enable it only if you want to operate this zone's existing Automatic heating control switch. A different zone's or raw heating-device switch is refused.
 5. Save the card and dashboard.
 
-Entity IDs depend on your chosen entry name and entity registry. Use the integration's device page to find the right entities; no YAML editing or guessed entity IDs are needed.
+No separate card download, resource editing, YAML or JSON is required. Existing dashboard contents are never changed automatically. For a wide website-style view, use the dashboard's layout settings to give the card more horizontal space. The card also reflows on mobile, and each hour can be selected to inspect its details.
 
-The Forward plan entity's `slots` attribute contains timestamped source recommendations, targets, tariffs, forecast temperatures, COP, heat costs and gas-estimate flags. Its `switches` attribute lists changes between consecutive recommendations. These large attributes are excluded from normal recorder history by the integration.
+### Planning
+
+The default tab follows the website: a next-switch banner with an explanation, a continuous hourly source bar with time/day labels, outdoor temperatures and an upcoming-switch list. Heat pump (Airco) is blue, Gas/CV heating orange and Hybrid lime throughout. Dates and times use the zone's configured Home Assistant timezone; English and Dutch labels follow the frontend language.
+
+A short plan is shown as partial coverage while waiting for the remaining published prices. Missing, stale or uncovered current data produces an unavailable state instead of old advice. The client also checks expiry when it stops receiving updates. Gas hours carried beyond a reported/published tariff are marked estimated.
+
+These are recommended changes in the forecast cost plan, not queued or guaranteed heating-device commands. The card shows the actual controller state separately. Manual changes, source dwell, schedules, freshness and the existing thermostats remain authoritative. Opening the card or selecting an hour sends no heating command.
+
+### Advanced metrics
+
+Open **Advanced metrics** when you want the detail table. It groups current inputs, configured installation/source profiles and calculation assumptions, with each value's origin: reported, your input, profile value, calculated, estimated or unavailable. It includes prices, indoor/target and outdoor temperatures, COP, heat demand, area/heat loss, device models, thermal capacity, efficiency, gas energy content, price corrections and the relevant age limits. The values come from the same plan and configuration used by the integration; model names remain examples until you edit them for your installation.
+
+Source characteristics, entity mappings, schedules and safety constraints are edited in **Settings → Devices & services → Smart house heating → Configure**, not in this read-only detail table. The dashboard's own visual editor controls only card presentation and its optional control button.
+
+The Forward plan entity retains its timestamped `slots` and explained `switches` attributes for other dashboards. It also exposes whitelisted source profiles, current inputs, metric provenance, control status and expiry metadata. Large data attributes are excluded from normal recorder history.

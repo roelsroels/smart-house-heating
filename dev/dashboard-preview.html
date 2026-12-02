@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart house heating — dashboard preview</title>
+  <style>
+    :root{color-scheme:dark;--primary-text-color:#f1f4ef;--secondary-text-color:#aab3ab;--card-background-color:#1b211d;--ha-card-background:#1b211d;--ha-card-border-color:#364036;--divider-color:#303931;--primary-color:#c7ff51;--primary-background-color:#101510;font:15px/1.5 system-ui,sans-serif;background:var(--primary-background-color);color:var(--primary-text-color)}
+    *{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:1180px;margin:auto}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}h1{font-size:20px;font-weight:600;margin:0}p{margin:3px 0;color:var(--secondary-text-color);font-size:13px}.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}select,button{font:inherit;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--ha-card-border-color);border-radius:8px;padding:8px 10px}label{font-size:13px;display:flex;align-items:center;gap:8px}#preview{display:block}footer{margin-top:16px;font-size:12px;color:var(--secondary-text-color)}@media(max-width:500px){body{padding:10px}}
+  </style>
+</head>
+<body>
+  <main>
+    <header><div><h1>Smart house heating</h1><p>Implemented dashboard card · simulated Home Assistant data</p></div><div class="tools"><label>Language <select id="language"><option value="en">English</option><option value="nl">Nederlands</option></select></label><label>Data <select id="condition"><option value="ready">Full plan</option><option value="limited">Partial prices</option><option value="stale">Expired prices</option><option value="missing">No prices</option></select></label><button id="theme">Light theme</button></div></header>
+    <smart-house-heating-card id="preview"></smart-house-heating-card>
+    <footer>No connection to a Home Assistant installation. Preview controls affect only simulated values.</footer>
+  </main>
+  <script type="module">
+    import '../custom_components/smart_house_heating/frontend/smart-house-heating-card.js';
+    const card=document.getElementById('preview');
+    const planEntity='sensor.living_room_forward_plan';
+    const controlEntity='switch.living_room_automatic_heating_control';
+    const statusEntity='sensor.living_room_control_status';
+    const start=new Date();start.setUTCMinutes(0,0,0);
+    const generated=new Date();
+    const hour=3600000;
+    const iso=(offset)=>new Date(start.getTime()+offset*hour).toISOString();
+    const names={hp:'Heat pump (Airco)',gas:'Gas/CV heating',hybrid:'Hybrid'};
+    const gasPrice=1.718;
+    const slots=Array.from({length:24},(_,index)=>{
+      const strategy=index>=16&&index<18||index>=22?'gas':'hp';
+      const electricity_price=strategy==='gas'?(index>=22?1.027:1.022):(index>=18?0.861:0.482);
+      const outside_temperature=9-Math.min(index,20)*0.05;
+      const cop=4.88-(9-outside_temperature)*0.15;
+      const heat_demand_kw=2.1;
+      const hp_heat_price=electricity_price/cop;
+      const gas_heat_price=gasPrice/(9.77*0.9);
+      return {start:iso(index),end:iso(index+1),strategy,target_temperature:20,electricity_price,gas_price:gasPrice,outside_temperature,cop,hp_heat_price,gas_heat_price,heat_demand_kw,hp_hourly_cost:heat_demand_kw*hp_heat_price,gas_hourly_cost:heat_demand_kw*gas_heat_price,gas_estimated:index>=14,capacity_limited:false};
+    });
+    const switches=slots.flatMap((slot,index)=>index&&slots[index-1].strategy!==slot.strategy?[{at:slot.start,from:slots[index-1].strategy,to:slot.strategy,reason_key:slot.strategy==='gas'?'gas_cheaper':'hp_cheaper',electricity_trend:slot.electricity_price>slots[index-1].electricity_price?'rising':'falling',previous_electricity_price:slots[index-1].electricity_price,...slot}]:[]);
+    const metrics=[];
+    const metric=(key,value,unit,origin,section='current_inputs',detail)=>metrics.push({key,value,unit,origin,section,...(detail?{detail}:{})});
+    metric('electricity_price',0.482,'EUR/kWh','live');metric('gas_price',gasPrice,'EUR/m³','live');metric('outside_temperature',9,'°C','estimated','current_inputs','weather_forecast');metric('inside_temperature',19.5,'°C','live');metric('target_temperature',20,'°C','input');metric('plan_coverage_hours',24,'h','calculated');metric('cop',4.88,null,'calculated');metric('heat_demand_kw',2.1,'kW','calculated');metric('hp_heat_price',slots[0].hp_heat_price,'EUR/kWh heat','calculated');metric('gas_heat_price',slots[0].gas_heat_price,'EUR/kWh heat','calculated');
+    metric('room_area_m2',60,'m²','profile','source_profiles');metric('heat_pump_model','Mitsubishi SCM40ZS-W',null,'profile','source_profiles');metric('heat_pump_capacity_kw',4.5,'kW','profile','source_profiles');metric('cop_correction',100,'%','profile','source_profiles');metric('boiler_model','Intergas 28/24A',null,'profile','source_profiles');metric('boiler_efficiency',90,'%','profile','source_profiles');metric('gas_energy_kwh_m3',9.77,'kWh/m³','profile','source_profiles');metric('weather_location',{provider:'Open-Meteo',latitude:52.3676,longitude:4.9041},null,'profile','source_profiles');
+    metric('heat_loss_w_m2',50,'W/m²','input','assumptions','heat_loss_reference_20c');metric('electricity_surcharge',0,'EUR/kWh','input','assumptions');metric('gas_surcharge',0,'EUR/m³','input','assumptions');metric('min_temperature',12,'°C','input','assumptions');metric('max_temperature',24,'°C','input','assumptions');metric('setback_temperature',16,'°C','input','assumptions');metric('max_data_age_minutes',60,'min','input','assumptions');metric('max_gas_carry_hours',36,'h','input','assumptions');
+    const base={schema_version:1,zone_name:'Living room',timezone:'Europe/Amsterdam',status:'ready',generated_at:generated.toISOString(),data_valid_until:iso(1),max_data_age_minutes:60,price_source:'home_assistant',source_names:names,source_profiles:{hp:{name:names.hp,model:'Mitsubishi SCM40ZS-W',enabled:true,capacity_kw:4.5,cop_correction:100},gas:{name:names.gas,model:'Intergas 28/24A',enabled:true,efficiency:0.9}},current_inputs:{inside_temperature:19.5,inside_origin:'live',target_temperature:20,electricity_price:0.482,gas_price:gasPrice,outside_temperature:9,indoor_updated_at:generated.toISOString()},data_timestamps:{prices:generated.toISOString(),weather:generated.toISOString()},advanced_metrics:metrics,control:{entity_id:controlEntity,status_entity_id:statusEntity,armed:false,status:'advisory',recovery_pending:false},slots,switches,next_switch:switches[0]};
+    let armed=false;
+    function render(){
+      const condition=document.getElementById('condition').value;
+      const attributes=structuredClone(base);
+      if(condition==='limited'){attributes.slots=attributes.slots.slice(0,9);attributes.switches=[];attributes.next_switch=null;attributes.status='limited_missing_electricity';attributes.advanced_metrics.find(metric=>metric.key==='plan_coverage_hours').value=9;}
+      if(condition==='stale')attributes.data_valid_until=new Date(Date.now()-60000).toISOString();
+      if(condition==='missing'){attributes.slots=[];attributes.switches=[];attributes.next_switch=null;attributes.status='missing_electricity';}
+      attributes.control.armed=armed;attributes.control.status=armed?'controlled':'advisory';
+      card.hass={language:document.getElementById('language').value,locale:{language:document.getElementById('language').value},config:{time_zone:'Europe/Amsterdam'},themes:{darkMode:document.documentElement.style.colorScheme!=='light'},states:{[planEntity]:{entity_id:planEntity,state:String(attributes.slots.length),attributes,last_updated:generated.toISOString()},[controlEntity]:{entity_id:controlEntity,state:armed?'on':'off',attributes:{friendly_name:'Automatic heating control'}},[statusEntity]:{entity_id:statusEntity,state:attributes.control.status,attributes:{armed}}},callService:async(domain,service,data)=>{if(domain!=='switch'||data.entity_id!==controlEntity)throw new Error('Preview blocks unknown commands');armed=service==='turn_on';render();}};
+    }
+    card.setConfig({type:'custom:smart-house-heating-card',entity:planEntity,show_control:true,control_entity:controlEntity});
+    document.getElementById('language').addEventListener('change',render);document.getElementById('condition').addEventListener('change',()=>{armed=false;render();});
+    document.getElementById('theme').onclick=()=>{const light=document.documentElement.style.colorScheme!=='light';const root=document.documentElement;root.style.colorScheme=light?'light':'dark';for(const[key,value]of Object.entries(light?{'--primary-text-color':'#18251d','--secondary-text-color':'#58685b','--card-background-color':'#ffffff','--ha-card-background':'#ffffff','--ha-card-border-color':'#d6ded7','--divider-color':'#e3e8e3','--primary-background-color':'#f3f6f1'}:{'--primary-text-color':'#f1f4ef','--secondary-text-color':'#aab3ab','--card-background-color':'#1b211d','--ha-card-background':'#1b211d','--ha-card-border-color':'#364036','--divider-color':'#303931','--primary-background-color':'#101510'}))root.style.setProperty(key,value);document.getElementById('theme').textContent=light?'Dark theme':'Light theme';render();};
+    render();
+  </script>
+</body>
+</html>

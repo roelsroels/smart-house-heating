@@ -111,6 +111,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
             (), (), (), datetime.min.replace(tzinfo=UTC), datetime.min.replace(tzinfo=UTC)
         )
         self.plan = None
+        self.planning_inputs = None
         self.last_error = None
         self._unsubscribers = []
         self._tick_lock = asyncio.Lock()
@@ -247,12 +248,29 @@ class HeatingCoordinator(DataUpdateCoordinator):
             except ValueError, TypeError, KeyError:
                 self.forecast = replace(self.forecast, electricity=(), gas=())
                 self.last_error = "invalid_local_prices"
-        inside, _ = self.indoor()
+        inside, reported_at = self.indoor()
+        origin = "live"
+        if inside is None:
+            inside = self.options["inside_temperature"]
+            reported_at = None
+            origin = "input"
+        elif reported_at is None or not (
+            -5 <= (now - reported_at).total_seconds() <= self.options["indoor_max_age_seconds"]
+        ):
+            origin = "estimated"
+        # Preserve the input used by this exact calculation. An entity can
+        # report again before the frontend reads the resulting plan attributes.
+        self.planning_inputs = {
+            "inside_temperature": inside,
+            "reported_at": reported_at,
+            "origin": origin,
+            "generated_at": now,
+        }
         self.plan = build_plan(
             self.settings,
             self.forecast,
             now,
-            inside if inside is not None else self.options["inside_temperature"],
+            inside,
         )
 
     async def async_state_changed(self, event):

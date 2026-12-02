@@ -4,10 +4,11 @@
   "categories": ["climate.thermostats_heating", "energy.energy_prices"],
   "codeowners": ["@roelsroels"],
   "config_flow": true,
+  "dependencies": ["frontend"],
   "documentation": "https://github.com/roelsroels/smart-house-heating",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/roelsroels/smart-house-heating/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

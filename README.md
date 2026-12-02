@@ -18,6 +18,7 @@ Compare electricity and gas heat costs, see a rolling heating plan, and optional
 - Preserves the website's estimated COP, heat-demand, Gas/CV heating efficiency and heat-cost calculations, including heat-pump/gas/hybrid recommendations.
 - Builds up to 24 consecutive hourly slots, including the current hour. The plan grows across midnight as soon as published next-day prices arrive. Missing electricity intervals are never filled with an invented tariff.
 - Applies a weekly local-time comfort schedule and setback temperature. Exposes prices, estimated heat costs, demand, COP, current advice, next source change, plan details and control status.
+- Includes a dashboard card modeled on the website: next-switch explanation, a continuous hourly source timeline, outdoor temperatures and upcoming changes. Detailed inputs and assumptions are available in **Advanced metrics**.
 - Optionally adjusts only `climate.set_temperature`, with explicit mappings, bounded temperatures, fresh inputs, manual override and conditional recovery of owned setpoints.
 
 This compares estimated costs per scheduled hour. It does not model a building's thermal storage, promise room temperatures, preheat for negative prices, or directly allocate kilowatts between devices. A hybrid recommendation requests the scheduled target on both thermostats; actual heat delivery remains their responsibility. An unselected source receives the configured setback, so it may still supply heat if the room is cold.
@@ -54,7 +55,11 @@ Check **Forward plan**, **Plan status**, **Recommended source** and **Control st
 
 ## Home Assistant screens and dashboard
 
-The implemented MVP provides native Home Assistant setup/Configure forms, sensors and the explicit control switch. Build your overview with Home Assistant's dashboard card editor using these entities. It does not install a custom dashboard or visual plan card. A proposed timeline/dashboard design is a preview until a matching card is implemented; the current forward plan is available through the Forward plan sensor and its attributes.
+Configuration stays under **Settings → Devices & services → Smart house heating → Configure**. The separate dashboard card follows the website's planning view, with a prominent next change and explanation, a continuous hourly bar, temperatures, consistent source colors and a list of upcoming switches. Use **Advanced metrics** to inspect current inputs, their origin, configured source profiles and calculation assumptions.
+
+After installing or updating and restarting Home Assistant, refresh the browser/app. Open your dashboard, choose **Edit dashboard → Add card → Smart house heating**, and select your zone's **Forward plan** sensor in the visual editor. No resource URL, YAML, JSON or separate frontend download is required. The integration loads its bundled card automatically; it does not create or alter any dashboard for you.
+
+The card starts as advice only. Its optional control button must be enabled in the card editor and bound to this zone's existing Automatic heating control switch. Reading the plan or opening Advanced metrics never enables control. Displayed switch moments are forecast recommendations; manual override, source dwell, schedules, freshness and the actual thermostats can prevent or delay control. Expired or missing plan data is shown as unavailable, without presenting old recommendations as current.
 
 ## Existing Home Assistant prices
 
@@ -81,8 +86,9 @@ ruff check custom_components tests
 ruff format --check custom_components tests
 bandit -r custom_components
 pip-audit --local --progress-spinner off
+node --test tests/frontend/*.test.mjs
 ```
 
-CI runs tests, static security analysis, dependency auditing, HACS validation and hassfest on pushes/PRs to `main`, weekly and on demand. Action code and validator images use immutable references, jobs have bounded runtime, and repository permissions are read-only. Badges describe these checks, not a safety certification or an upstream review. This project ships a Python custom integration and no production container image; there is no hosting rebuild or container deployment step. Home Assistant must reload/restart to load integration updates.
+CI runs Python and dashboard JavaScript tests, static Python security analysis, dependency auditing, HACS validation and hassfest on pushes/PRs to `main`, weekly and on demand. The dashboard has no external JavaScript dependencies or CDN calls. Action code and validator images use immutable references, jobs have bounded runtime, and repository permissions are read-only. Badges describe these checks, not a safety certification or an upstream review. This project ships a custom integration and no production container image; there is no hosting rebuild or container deployment step. Restart Home Assistant and refresh its frontend after updates.
 
 [Architecture and parity notes](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Report an issue](https://github.com/roelsroels/smart-house-heating/issues)

@@ -2,6 +2,8 @@
 
 Installation, setup and ordinary advisory refreshes do not operate heating devices. Automatic control must be explicitly enabled using the integration's switch for the current Home Assistant session. The enabled state is never restored after restart, reload or configuration changes.
 
+The bundled dashboard card displays the cost plan and its reasons; the forecast's switch times are recommendations, not guaranteed device actions. Opening Planning or Advanced metrics never arms control. The optional card control button is hidden by default and can operate only the matching zone's integration switch, through the same backend safeguards. It cannot call a thermostat or raw heating switch directly. A stale card cannot enable control; pausing an already armed controller remains available through its actual integration switch.
+
 ## Commands
 
 The sole supported control action is `climate.set_temperature` on explicitly mapped entities. The integration does not change an entity's HVAC mode, turn a source on/off, operate relays or scripts, set equipment safety limits, alter another integration's configuration, or write Home Assistant's existing schedules.
