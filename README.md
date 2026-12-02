@@ -17,6 +17,8 @@ Compare electricity and gas heat costs, see a rolling heating plan, and optional
 - Optionally retrieves EnergyZero's all-in VAT-inclusive electricity/gas prices directly. Open-Meteo supplies the outdoor-temperature forecast in either mode.
 - Preserves the website's estimated COP, heat-demand, Gas/CV heating efficiency and heat-cost calculations, including heat-pump/gas/hybrid recommendations.
 - Builds up to 24 consecutive hourly slots, including the current hour. The plan grows across midnight as soon as published next-day prices arrive. Missing electricity intervals are never filled with an invented tariff.
+- Tests selected price mappings against live entity data before setup/configuration can be saved. Source fetch time and HA report time are shown separately; successfully parsed alternatives are suggestions only.
+- Shows read-only control readiness, all scheduled thermostat range/step conflicts, and a complete weekly schedule before Enable. Advisory mode remains available when controls are blocked.
 - Applies a weekly local-time comfort schedule and setback temperature. Exposes prices, estimated heat costs, demand, COP, current advice, next source change, plan details and control status.
 - Includes a dashboard card modeled on the website: next-switch explanation, a continuous hourly source timeline, outdoor temperatures and upcoming changes. Detailed inputs and assumptions are available in **Advanced metrics**.
 - Optionally adjusts only `climate.set_temperature`, with explicit mappings, bounded temperatures, fresh inputs, manual override and conditional recovery of owned setpoints.
@@ -45,13 +47,14 @@ All integration settings are available through **Settings → Devices & services
 2. With existing entities, explicitly choose the forecast attributes and start/end/value fields. Set conversion factors to **EUR/kWh** for electricity and **EUR/m³** for gas, and confirm whether taxes and supplier fees are included. Apply a surcharge only for costs your input does not already include.
 3. Configure the location, room assumptions, comfort/setback temperatures and minimum/maximum bounds. A fresh Celsius indoor-temperature sensor is required before automatic control can operate.
 4. Enable **Heat pump** and/or **Gas/CV heating**. Set thermal capacity, COP correction and gas-heating efficiency using your device documentation. Entity mapping is optional for advice and required for every enabled source before control can run.
-5. Add weekly comfort windows using weekday, start-time, end-time and temperature selectors. Edit or remove windows in the same screen, or keep no windows for a constant comfort target. Review the [configuration guide](docs/configuration.md).
+5. Run **Test mapping**: review the actual state, unit, source age, forecast fields and usable coverage. Repair missing forecasts or incompatible units; confirm taxes/fees yourself.
+6. Add weekly comfort windows using weekday, start-time, end-time and temperature selectors. Edit or remove windows in the same screen, or keep no windows for a constant comfort target. Review the [configuration guide](docs/configuration.md).
 
 Initial setup and later changes use Home Assistant forms. No configuration-file or JSON editing is required. Add the resulting entities to a dashboard using Home Assistant's card editor.
 
 The website's Mitsubishi SCM40ZS-W example uses `4.5 kW` thermal capacity and `100%` COP correction; its Intergas 28/24A example uses `90%` efficiency and `9.77 kWh/m³` gas energy content. These remain examples, not detected device specifications. Verify the values in your manufacturer's technical documentation and your gas supplier's information. The setup forms provide short explanations beside the fields; the [configuration guide](docs/configuration.md#heat-sources) explains the metrics.
 
-Check **Forward plan**, **Plan status**, **Recommended source** and **Control status** before enabling the **Automatic heating control** switch. Turning it off pauses optimization and releases setpoints still owned by this integration. Control always returns to off after restart, reload or configuration changes. Other thermostat schedules or a manual setpoint/mode change pause control; explicitly re-enable it when appropriate.
+Review **Test mapping** and **Control readiness** in Configure. Check **Forward plan**, **Plan status**, **Recommended source**, **Control readiness** and **Control status** before enabling the **Automatic heating control** switch. Turning it off pauses optimization and releases setpoints still owned by this integration. Control always returns to off after restart, reload or configuration changes. Other thermostat schedules or a manual setpoint/mode change pause control; explicitly re-enable it when appropriate.
 
 ## Home Assistant screens and dashboard
 
@@ -67,7 +70,7 @@ For a forecast with attributes `raw_today` and `raw_tomorrow`, whose entries con
 
 The default forecast format is a `prices` attribute containing a list of intervals with `start`, `end` and `price` fields. These are fields to select from an existing sensor's data, not a configuration file to create. Enter the matching field names in the integration's price settings.
 
-Use a factor of `1` for EUR/kWh, `0.01` for cents/kWh, or `0.001` for EUR/MWh. Offset-aware timestamps are required. If no end field exists, the explicitly configured interval supplies its duration. Clear the forecast-attributes field to use only the sensor's numeric current state; that can produce **at most the current hour**, and the entity must have reported during that hour. A complete forward plan requires published future prices. See [all supported formats and freshness behavior](docs/configuration.md).
+Use a factor of `1` for EUR/kWh, `0.01` for cents/kWh, or `0.001` for EUR/MWh. Offset-aware timestamps are required. If no end field exists, the explicitly configured interval supplies its duration. Clear the forecast-attributes field to use only the sensor's numeric current state; that can produce **at most the current hour**, but the source must provide explicit `valid_from`/`valid_to` or `start`/`end` validity. A 15-minute tariff never becomes an hourly tariff. A complete forward plan requires published future prices. When present, a source `fetched_at` (or its configured equivalent) controls freshness, even if HA has just republished the entity. Without it, the UI warns that `last_reported` cannot establish when the source actually fetched its tariffs. See [all supported formats and freshness behavior](docs/configuration.md).
 
 ## Safety and limits
 

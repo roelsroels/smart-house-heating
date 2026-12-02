@@ -4,11 +4,13 @@ Installation, setup and ordinary advisory refreshes do not operate heating devic
 
 The bundled dashboard card displays the cost plan and its reasons; the forecast's switch times are recommendations, not guaranteed device actions. Opening Planning or Advanced metrics never arms control. The optional card control button is hidden by default and can operate only the matching zone's integration switch, through the same backend safeguards. It cannot call a thermostat or raw heating switch directly. A stale card cannot enable control; pausing an already armed controller remains available through its actual integration switch.
 
+The read-only **Control readiness** report uses the same room and thermostat predicates as the controller and lists all detected blockers. A valid price plan alone is not permission to control. Setup/configuration checks send no heating commands and offer explicit advisory-only saving while thermostat blockers remain. Native Tibber forecast retrieval is outside this release.
+
 ## Commands
 
 The sole supported control action is `climate.set_temperature` on explicitly mapped entities. The integration does not change an entity's HVAC mode, turn a source on/off, operate relays or scripts, set equipment safety limits, alter another integration's configuration, or write Home Assistant's existing schedules.
 
-Before a control cycle can write, every enabled source must have its own available Celsius climate entity already in `heat` mode, with support for a single target temperature. Current targets, scheduled targets and setback must be compatible with the configured and device bounds. A device's target step must support the requested values; targets are not silently rounded. Unsupported mappings keep control off.
+Before a control cycle can write, every enabled source must have its own available Celsius climate entity already in `heat` mode, with support for a single target temperature. Current targets, scheduled targets and setback must be compatible with the configured and device bounds. Every weekly target is checked, including overnight/weekend setback, before arming and on supervision. A device must report a valid target step that supports the requested values; targets are not silently rounded. Unsupported mappings keep control off.
 
 The recommended source receives the current schedule target. Unselected sources receive setback. A hybrid recommendation applies the target to both thermostats and does not guarantee a particular power split. Thermostats and their equipment continue to decide whether to heat. Setback is not an off command: an unselected source may heat below setback. A heat pump's configured capacity is a planning assumption, not a device limit imposed by this integration.
 

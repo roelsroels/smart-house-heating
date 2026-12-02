@@ -30,12 +30,14 @@
           "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
           "gas_surcharge": "Additional gas correction (EUR/m³)",
           "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
-          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
+          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)",
+          "electricity_fetched_at_attribute": "Electricity source fetch timestamp attribute",
+          "gas_fetched_at_attribute": "Gas source fetch timestamp attribute"
         },
         "data_description": {
           "electricity_price_entity_id": "Select an existing sensor with your electricity price and, when available, published forecast prices.",
           "gas_price_entity_id": "Select your gas price sensor when Gas/CV heating is included. Convert its value to EUR/m³.",
-          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast.",
+          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast. Current-price-only mode requires explicit valid_from/valid_to or start/end; a quarter-hour tariff never fills an hour.",
           "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
           "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
           "electricity_value_key": "The name used for the price in each forecast record, such as price.",
@@ -46,7 +48,9 @@
           "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
           "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
           "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
-          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
+          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse.",
+          "electricity_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch.",
+          "gas_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch."
         }
       },
       "room": {
@@ -115,7 +119,7 @@
       },
       "schedule": {
         "title": "Weekly comfort schedule",
-        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.",
+        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.\n\n{schedule_preview}",
         "menu_options": {
           "add_window": "Add a comfort period",
           "edit_window": "Edit a comfort period",
@@ -156,6 +160,24 @@
       "finish": {
         "title": "Check configuration",
         "description": "The schedule could not be saved. Check the zone settings and comfort periods before saving again."
+      },
+      "test_mapping": {
+        "title": "Test mapping",
+        "description": "Read-only: no heating commands. Suggestions are never selected automatically.\n\n{results}",
+        "data": {
+          "action": "Next step"
+        }
+      },
+      "control_readiness": {
+        "title": "Control readiness",
+        "description": "This check does not change thermostats. Enabling control checks price coverage, weather and all controls again. Saving leaves control off.\n\n{results}\n\nFull weekly schedule:\n\n{schedule}",
+        "data": {
+          "action": "Next step",
+          "save_advisory": "Save for advice while control is blocked"
+        },
+        "data_description": {
+          "save_advisory": "You can view the plan. Thermostat and room-sensor blockers must be resolved before control can be enabled."
+        }
       }
     },
     "error": {
@@ -171,7 +193,9 @@
           "prices": "Price mapping",
           "room": "Room and safety limits",
           "sources": "Heating sources",
-          "schedule": "Weekly comfort schedule"
+          "schedule": "Weekly comfort schedule",
+          "test_mapping": "Test mapping",
+          "control_readiness": "Control readiness"
         }
       },
       "user": {
@@ -203,12 +227,14 @@
           "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
           "gas_surcharge": "Additional gas correction (EUR/m³)",
           "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
-          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
+          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)",
+          "electricity_fetched_at_attribute": "Electricity source fetch timestamp attribute",
+          "gas_fetched_at_attribute": "Gas source fetch timestamp attribute"
         },
         "data_description": {
           "electricity_price_entity_id": "Select an existing sensor with your electricity price and, when available, published forecast prices.",
           "gas_price_entity_id": "Select your gas price sensor when Gas/CV heating is included. Convert its value to EUR/m³.",
-          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast.",
+          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast. Current-price-only mode requires explicit valid_from/valid_to or start/end; a quarter-hour tariff never fills an hour.",
           "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
           "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
           "electricity_value_key": "The name used for the price in each forecast record, such as price.",
@@ -219,7 +245,9 @@
           "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
           "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
           "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
-          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
+          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse.",
+          "electricity_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch.",
+          "gas_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch."
         }
       },
       "room": {
@@ -288,7 +316,7 @@
       },
       "schedule": {
         "title": "Weekly comfort schedule",
-        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.",
+        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.\n\n{schedule_preview}",
         "menu_options": {
           "add_window": "Add a comfort period",
           "edit_window": "Edit a comfort period",
@@ -329,6 +357,24 @@
       "finish": {
         "title": "Check configuration",
         "description": "The schedule could not be saved. Check the zone settings and comfort periods before saving again."
+      },
+      "test_mapping": {
+        "title": "Test mapping",
+        "description": "Read-only: no heating commands. Suggestions are never selected automatically.\n\n{results}",
+        "data": {
+          "action": "Next step"
+        }
+      },
+      "control_readiness": {
+        "title": "Control readiness",
+        "description": "This check does not change thermostats. Enabling control checks price coverage, weather and all controls again. Saving leaves control off.\n\n{results}\n\nFull weekly schedule:\n\n{schedule}",
+        "data": {
+          "action": "Next step",
+          "save_advisory": "Save for advice while control is blocked"
+        },
+        "data_description": {
+          "save_advisory": "You can view the plan. Thermostat and room-sensor blockers must be resolved before control can be enabled."
+        }
       }
     },
     "error": {
@@ -351,6 +397,20 @@
         "4": "Friday",
         "5": "Saturday",
         "6": "Sunday"
+      }
+    },
+    "mapping_action": {
+      "options": {
+        "retry": "Test again",
+        "edit_prices": "Edit price mapping",
+        "continue": "Continue",
+        "back": "Back"
+      }
+    },
+    "readiness_action": {
+      "options": {
+        "finish": "Finish / return",
+        "test_mapping": "Retest mapping"
       }
     }
   }

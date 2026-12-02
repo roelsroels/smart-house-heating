@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 — Verify inputs and control readiness
+
+- Add read-only Test mapping to setup and Configure: show actual values, units, fetch/report ages, forecast fields, usable coverage and parsed suggestions without changing entity selections.
+- Honor source `fetched_at` (or configured equivalent) before HA `last_reported`; reject invalid/stale declared source timestamps and visibly identify unknown fetch time.
+- Require real validity bounds for current-state tariffs; never expand a 15-minute tariff into an hour. Explain gaps today separately from unpublished tomorrow.
+- Show all control blockers before Enable using shared controller checks. Validate every weekly comfort/setback target against every thermostat's range and reported step; preserve advisory use.
+- Preview the entire local weekly schedule and warn separately about central thermostat scope and explicit loaded automations that can turn mapped entities off.
+- Add a Control readiness sensor and dashboard readiness/input diagnostics; enforce fresh readiness in the card and recheck in the backend without arming unsafe controls.
+- Native `tibber.get_prices` retrieval remains follow-up work. No live heating settings are changed by development or tests.
+
+### Upgrade
+
+Restart Home Assistant and refresh the browser/app. Existing price sensors must expose supported units. Current-price-only mappings now need explicit validity timestamps; map a real forecast for quarter-hour/daily planning. Missing thermostat step metadata blocks automatic control, while advice remains available. Review Test mapping and Control readiness before enabling.
+
 ## 0.2.0 — Website-style dashboard
 
 - Add the bundled Smart house heating dashboard card and visual card editor, loaded automatically with the integration.

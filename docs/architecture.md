@@ -41,6 +41,8 @@ The original browser calculator may keep manual/cached values and can use a prev
 | `models.py` | Immutable validated source profiles, weekly windows, settings and interval records |
 | `providers.py` | Strict all-in EnergyZero parsing, explicitly mapped local forecast parsing, UTC Open-Meteo forecasts and bounded public requests |
 | `planner.py` | Pure COP/demand/cost calculation and contiguous hourly plan |
+| `input_validation.py` | Read-only entity mapping inspection, explicit validity, source fetch timestamps, unit checks and coverage diagnostics |
+| `checks.py`, `readiness.py` | Shared controller/readiness safety predicates, complete weekly preview and separate scope/automation warnings |
 | `controller.py` | Pure async safety/ownership state machine and durable recovery contract |
 | `coordinator.py` | Home Assistant entity reads, cloud polling, independent safety supervision, storage and set-temperature adapter |
 | `config_flow.py` | Grouped UI setup and reloading options, including add/edit/remove weekly schedule forms; setup never arms control |

@@ -18,6 +18,7 @@ SENSORS = {
     "strategy": ("Recommended source", None),
     "plan_hours": ("Forward plan", "h"),
     "plan_status": ("Plan status", None),
+    "control_readiness": ("Control readiness", None),
     "control_status": ("Control status", None),
     "next_switch": ("Next source change", None),
 }
@@ -40,6 +41,10 @@ class HeatingSensor(CoordinatorEntity, SensorEntity):
             "source_profiles",
             "current_inputs",
             "control",
+            "input_validation",
+            "issues",
+            "warnings",
+            "devices",
             "data_timestamps",
         }
     )
@@ -61,6 +66,8 @@ class HeatingSensor(CoordinatorEntity, SensorEntity):
             return len(slots)
         if self.key == "plan_status":
             return plan.status if plan else "missing_data"
+        if self.key == "control_readiness":
+            return "ready" if self.coordinator.readiness()["ready"] else "blocked"
         if self.key == "control_status":
             return self.coordinator.controller.reason
         if self.key == "next_switch":
@@ -87,6 +94,8 @@ class HeatingSensor(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         if self.key == "plan_hours":
             return build_dashboard_attributes(self.coordinator)
+        if self.key == "control_readiness":
+            return self.coordinator.readiness()
         if self.key == "control_status":
             controller = self.coordinator.controller
             return {

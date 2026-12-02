@@ -64,7 +64,8 @@ def coordinator(settings=None, *, slots=None, inside=19.5, indoor_updated=NOW):
         indoor=lambda: (inside, indoor_updated),
         controller=SimpleNamespace(armed=False, reason="advisory", recovery_pending=False),
         entry=SimpleNamespace(entry_id="zone-123"),
-        hass=SimpleNamespace(data={}),
+        hass=SimpleNamespace(data={}, states=SimpleNamespace(get=lambda _: None)),
+        readiness=lambda now: {"ready": False, "issues": [], "warnings": []},
     )
 
 

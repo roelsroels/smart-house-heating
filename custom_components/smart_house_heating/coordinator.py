@@ -16,9 +16,11 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN
 from .controller import ClimateSnapshot, SafeController
+from .input_validation import check_unit, data_timestamp, entity_prices
 from .models import Forecast, PricePoint, Settings
 from .planner import build_plan
-from .providers import async_fetch_forecast, fetch_weather, parse_entity_electricity
+from .providers import async_fetch_forecast, fetch_weather
+from .readiness import control_readiness
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,6 +61,12 @@ class HAClimateAdapter:
             temperature_unit=attributes.get("temperature_unit"),
             min_temperature=finite(attributes.get("min_temp")),
             max_temperature=finite(attributes.get("max_temp")),
+            target_step=finite(attributes["target_temp_step"])
+            if "target_temp_step" in attributes
+            and finite(attributes["target_temp_step"]) is not None
+            else 0
+            if "target_temp_step" in attributes
+            else None,
             available=state.state not in ("unknown", "unavailable")
             and supported
             and bool(int(features) & ClimateEntityFeature.TARGET_TEMPERATURE),
@@ -73,11 +81,11 @@ class HAClimateAdapter:
             raise ValueError("Thermostat cannot safely accept a Celsius heat target")
         # Reject targets the device would silently round. Users can select
         # compatible comfort/setback/schedule values without hidden adjustments.
-        state = self.hass.states.get(entity_id)
-        if "target_temp_step" in state.attributes:
-            step = finite(state.attributes["target_temp_step"])
-            if step is None or step <= 0 or abs(target / step - round(target / step)) > 1e-6:
-                raise ValueError("Temperature is not compatible with the thermostat target step")
+        step = snapshot.target_step
+        if step is None or step <= 0 or abs(target / step - round(target / step)) > 1e-6:
+            raise ValueError(
+                "Thermostat temperature step is unknown or incompatible with the target"
+            )
         async with asyncio.timeout(15):
             await self.hass.services.async_call(
                 "climate",
@@ -166,50 +174,34 @@ class HeatingCoordinator(DataUpdateCoordinator):
         electricity = self.hass.states.get(self.options.get("electricity_price_entity_id", ""))
         if electricity is None or electricity.state in ("unknown", "unavailable"):
             raise ValueError("Electricity price sensor is unavailable")
-        names = [
-            name.strip()
-            for name in self.options["electricity_price_attributes"].split(",")
-            if name.strip()
-        ]
-        if names:
-            points = parse_entity_electricity(
-                electricity.attributes,
-                names,
-                start_key=self.options["electricity_start_key"],
-                end_key=self.options["electricity_end_key"],
-                value_key=self.options["electricity_value_key"],
-                interval_minutes=self.options["electricity_interval_minutes"],
-                factor=self.options["electricity_price_factor"],
-            )
-        else:
-            value = finite(electricity.state)
-            if value is None:
-                raise ValueError("Current electricity price is not numeric")
-            start = now.replace(minute=0, second=0, microsecond=0)
-            # A stale current-only value must never be extended into a new hour.
-            if electricity.last_reported < start:
-                raise ValueError("Current-only electricity price has not been reported this hour")
-            points = (
-                PricePoint(
-                    start,
-                    start + timedelta(hours=1),
-                    value * self.options["electricity_price_factor"],
-                ),
-            )
+        unit = check_unit(electricity, self.options["electricity_price_factor"])
+        if unit:
+            raise ValueError(unit[1])
+        points = entity_prices(electricity, self.options, now)
         gas_points = ()
-        updated = electricity.last_reported
+        updated, _ = data_timestamp(
+            electricity, self.options.get("electricity_fetched_at_attribute", "fetched_at")
+        )
+        if updated > now + timedelta(minutes=5):
+            raise ValueError("Electricity source fetch timestamp is in the future")
         if self.settings.boiler:
             gas = self.hass.states.get(self.options.get("gas_price_entity_id", ""))
             value = finite(gas.state) if gas else None
             if value is None:
                 raise ValueError("Gas price sensor is unavailable or not numeric")
-            if gas.last_reported > now + timedelta(minutes=5):
+            unit = check_unit(gas, self.options["gas_price_factor"], gas=True)
+            if unit:
+                raise ValueError(unit[1])
+            gas_fetched, _ = data_timestamp(
+                gas, self.options.get("gas_fetched_at_attribute", "fetched_at")
+            )
+            if gas_fetched > now + timedelta(minutes=5):
                 raise ValueError("Gas price report timestamp is in the future")
             # Gas tariffs commonly update once daily. Their independent age
             # bound is max_gas_carry_hours, not electricity's polling interval.
             # Anchor to the actual report so a rebuild cannot extend validity.
             # The planner labels every hour after this first hour estimated.
-            start = gas.last_reported.replace(minute=0, second=0, microsecond=0)
+            start = gas_fetched.replace(minute=0, second=0, microsecond=0)
             gas_points = (
                 PricePoint(
                     start, start + timedelta(hours=1), value * self.options["gas_price_factor"]
@@ -299,7 +291,30 @@ class HeatingCoordinator(DataUpdateCoordinator):
                 await self._control(now)
             self.async_set_updated_data(self.plan)
 
+    def readiness(self, now=None):
+        now = now or datetime.now(UTC)
+        slot = self.plan.slots[0] if self.plan and self.plan.slots else None
+        max_age = timedelta(minutes=self.settings.max_data_age_minutes)
+        fresh = bool(
+            slot
+            and slot.start <= now < slot.end
+            and timedelta(minutes=-5) <= now - self.forecast.prices_fetched_at <= max_age
+            and timedelta(minutes=-5) <= now - self.forecast.weather_fetched_at <= max_age
+        )
+        return control_readiness(
+            self.hass,
+            self.options,
+            now=now,
+            prices_fresh=fresh,
+            settings=self.settings,
+            recovery_pending=not self.controller.armed and self.controller.recovery_pending,
+        )
+
     async def _control(self, now):
+        ready = self.readiness(now)
+        if not ready["ready"]:
+            await self.controller.async_disarm(ready["issues"][0]["code"], now=now)
+            return
         slot = self.plan.slots[0] if self.plan and self.plan.slots else None
         selected = []
         if slot:
@@ -329,6 +344,17 @@ class HeatingCoordinator(DataUpdateCoordinator):
     async def async_arm(self, context=None):
         if self._closing:
             return
+        # Rebuild from current states, then inspect every target without actions.
+        async with self._tick_lock:
+            await self._rebuild(datetime.now(UTC))
+            ready = self.readiness()
+            if not ready["ready"]:
+                if self.controller.armed:
+                    await self.controller.async_disarm(ready["issues"][0]["code"])
+                else:
+                    self.controller.reason = ready["issues"][0]["code"]
+                self.async_set_updated_data(self.plan)
+                return
         self.adapter.context = context
         await self.controller.async_arm()
         if self._closing:
