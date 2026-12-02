@@ -11,6 +11,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up advisory entities and a disarmed controller."""
     from .config_flow import validate_config
     from .coordinator import HeatingCoordinator
+    from .frontend_registration import async_register_frontend
 
     try:
         options = validate_config({**entry.data, **entry.options})
@@ -28,6 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
     except (ValueError, TypeError, KeyError) as err:
         raise ConfigEntryError(str(err)) from err
+    await async_register_frontend(hass)
     coordinator = HeatingCoordinator(hass, entry, options)
     entry.runtime_data = coordinator
     await coordinator.async_initialize()

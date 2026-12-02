@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — Website-style dashboard
 
+- Add the bundled Smart house heating dashboard card and visual card editor, loaded automatically with the integration.
+- Match the website's next-switch explanation, continuous hourly strategy bar, outdoor-temperature labels and upcoming switch list, with consistent Heat pump (Airco), Gas/CV heating and Hybrid colors.
+- Move detailed inputs, source profiles and calculation assumptions into an Advanced metrics tab with value provenance.
+- Keep dashboard presentation separate from integration configuration and backend control safeguards; expire stale plans and make control opt-in.
+- Add JavaScript dashboard and frontend-registration tests alongside the existing Python safety checks.
 - Honor the separate gas-tariff age limit for existing Home Assistant sensors that report only daily, while retaining strict electricity and weather freshness checks.
 - Add Marketplace categories for heating and energy prices.
 
