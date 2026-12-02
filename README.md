@@ -1,0 +1,88 @@
+# Smart house heating for Home Assistant
+
+[![Tests](https://github.com/roelsroels/smart-house-heating/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/tests.yml)
+[![Security](https://github.com/roelsroels/smart-house-heating/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/security.yml)
+[![HACS and hassfest](https://github.com/roelsroels/smart-house-heating/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/validate.yml)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11.3%2B-blue)](https://www.home-assistant.io/)
+[![HACS custom repository](https://img.shields.io/badge/HACS-custom%20repository-blue)](https://hacs.dev/docs/faq/custom_repositories/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+Compare electricity and gas heat costs, see a rolling heating plan, and optionally let Home Assistant adjust the setpoints of explicitly selected thermostats. Based on the [slim-verwarmen website](https://github.com/roelsroels/slim-verwarmen).
+
+**This MVP starts in advisory mode. Installing or configuring it does not enable automatic heating control.** The integration does not discover or assume any heating-device interface. Keep your existing thermostat and equipment safety settings in place.
+
+## What the MVP does
+
+- Uses price sensors already present in Home Assistant by default. You explicitly map forecast attributes, units and price fields; no duplicate price integration is required.
+- Optionally retrieves EnergyZero's all-in VAT-inclusive electricity/gas prices directly. Open-Meteo supplies the outdoor-temperature forecast in either mode.
+- Preserves the website's estimated COP, heat-demand, Gas/CV heating efficiency and heat-cost calculations, including heat-pump/gas/hybrid recommendations.
+- Builds up to 24 consecutive hourly slots, including the current hour. The plan grows across midnight as soon as published next-day prices arrive. Missing electricity intervals are never filled with an invented tariff.
+- Applies a weekly local-time comfort schedule and setback temperature. Exposes prices, estimated heat costs, demand, COP, current advice, next source change, plan details and control status.
+- Optionally adjusts only `climate.set_temperature`, with explicit mappings, bounded temperatures, fresh inputs, manual override and conditional recovery of owned setpoints.
+
+This compares estimated costs per scheduled hour. It does not model a building's thermal storage, promise room temperatures, preheat for negative prices, or directly allocate kilowatts between devices. A hybrid recommendation requests the scheduled target on both thermostats; actual heat delivery remains their responsibility. An unselected source receives the configured setback, so it may still supply heat if the room is cold.
+
+## Install
+
+Requires Home Assistant **2026.11.3 or newer** and its Python 3.14 runtime. Automated runtime tests currently target **2026.11.3**. This is a custom repository, not a claim of inclusion in the default Marketplace/HACS catalog.
+
+For Home Assistant 2026.11's Marketplace, open **Settings → Marketplace → Add from link** and enter:
+
+```text
+https://github.com/roelsroels/smart-house-heating
+```
+
+For an existing HACS installation, add that URL under **Custom repositories**, choose **Integration**, and download **Smart house heating**. Follow the install/restart prompt, then open **Settings → Devices & services → Add integration → Smart house heating**.
+
+For manual installation, copy `custom_components/smart_house_heating` to your Home Assistant configuration directory's `custom_components` folder, restart Home Assistant, then add the integration.
+
+## Configure
+
+All integration settings are available through **Settings → Devices & services → Smart house heating → Configure**. The setup groups settings into price source, prices, room/limits, heat sources and schedule. Start without climate mappings to review the plan. Use one entry per room/zone; each thermostat must belong to at most one entry.
+
+1. Select **Home Assistant** to reuse existing electricity/gas price sensors, or **EnergyZero** for direct public API retrieval.
+2. With existing entities, explicitly choose the forecast attributes and start/end/value fields. Set conversion factors to **EUR/kWh** for electricity and **EUR/m³** for gas, and confirm whether taxes and supplier fees are included. Apply a surcharge only for costs your input does not already include.
+3. Configure the location, room assumptions, comfort/setback temperatures and minimum/maximum bounds. A fresh Celsius indoor-temperature sensor is required before automatic control can operate.
+4. Enable **Heat pump** and/or **Gas/CV heating**. Set thermal capacity, COP correction and gas-heating efficiency using your device documentation. Entity mapping is optional for advice and required for every enabled source before control can run.
+5. Add weekly comfort windows using weekday, start-time, end-time and temperature selectors. Edit or remove windows in the same screen, or keep no windows for a constant comfort target. Review the [configuration guide](docs/configuration.md).
+
+Initial setup and later changes use Home Assistant forms. No configuration-file or JSON editing is required. Add the resulting entities to a dashboard using Home Assistant's card editor.
+
+The website's Mitsubishi SCM40ZS-W example uses `4.5 kW` thermal capacity and `100%` COP correction; its Intergas 28/24A example uses `90%` efficiency and `9.77 kWh/m³` gas energy content. These remain examples, not detected device specifications. Verify the values in your manufacturer's technical documentation and your gas supplier's information. The setup forms provide short explanations beside the fields; the [configuration guide](docs/configuration.md#heat-sources) explains the metrics.
+
+Check **Forward plan**, **Plan status**, **Recommended source** and **Control status** before enabling the **Automatic heating control** switch. Turning it off pauses optimization and releases setpoints still owned by this integration. Control always returns to off after restart, reload or configuration changes. Other thermostat schedules or a manual setpoint/mode change pause control; explicitly re-enable it when appropriate.
+
+## Home Assistant screens and dashboard
+
+The implemented MVP provides native Home Assistant setup/Configure forms, sensors and the explicit control switch. Build your overview with Home Assistant's dashboard card editor using these entities. It does not install a custom dashboard or visual plan card. A proposed timeline/dashboard design is a preview until a matching card is implemented; the current forward plan is available through the Forward plan sensor and its attributes.
+
+## Existing Home Assistant prices
+
+For a forecast with attributes `raw_today` and `raw_tomorrow`, whose entries contain `start`, `end` and `value`, configure those two attribute names and `value` as the price field. Attribute names and formats vary between integrations; inspect your entity under **Developer tools → States** and map the actual fields.
+
+The default forecast format is a `prices` attribute containing a list of intervals with `start`, `end` and `price` fields. These are fields to select from an existing sensor's data, not a configuration file to create. Enter the matching field names in the integration's price settings.
+
+Use a factor of `1` for EUR/kWh, `0.01` for cents/kWh, or `0.001` for EUR/MWh. Offset-aware timestamps are required. If no end field exists, the explicitly configured interval supplies its duration. Clear the forecast-attributes field to use only the sensor's numeric current state; that can produce **at most the current hour**, and the entity must have reported during that hour. A complete forward plan requires published future prices. See [all supported formats and freshness behavior](docs/configuration.md).
+
+## Safety and limits
+
+Control only supports Celsius thermostats already in **heat** mode with a supported single target temperature. It never turns an HVAC mode on/off, operates raw relays, changes equipment limits, or bypasses a thermostat. Unsupported or unavailable entities prevent control. The default source dwell time is 15 minutes; safety checks and manual override take priority.
+
+Missing or stale prices/weather, a missing/stale indoor sensor, invalid mappings, temperature-limit breaches or command failures disarm control. Original setpoints are restored only while ownership can still be established; a user's changed target is preserved. Recovery data is stored locally before commands and retried if a device is unavailable. A failed or delayed device command cannot be made safe by software alone; keep independent equipment and thermostat protections active. Read the [exact safety behavior and limitations](docs/safety.md) before enabling control.
+
+## Development and security
+
+```sh
+python3.14 -m venv .venv
+. .venv/bin/activate
+python -m pip install 'homeassistant==2026.11.3' -r requirements-dev.txt
+pytest -q
+ruff check custom_components tests
+ruff format --check custom_components tests
+bandit -r custom_components
+pip-audit --local --progress-spinner off
+```
+
+CI runs tests, static security analysis, dependency auditing, HACS validation and hassfest on pushes/PRs to `main`, weekly and on demand. Action code and validator images use immutable references, jobs have bounded runtime, and repository permissions are read-only. Badges describe these checks, not a safety certification or an upstream review. This project ships a Python custom integration and no production container image; there is no hosting rebuild or container deployment step. Home Assistant must reload/restart to load integration updates.
+
+[Architecture and parity notes](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Report an issue](https://github.com/roelsroels/smart-house-heating/issues)

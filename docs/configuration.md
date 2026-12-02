@@ -1,0 +1,146 @@
+# Configuration
+
+All integration configuration uses Home Assistant's UI. Open **Settings → Devices & services → Smart house heating → Configure** to change price mappings, room assumptions, heat sources, safety constraints or weekly schedules. Setup and **Configure** use the same groups. Saving an option reloads the integration and leaves automatic control off. Existing heating-device settings are not imported, and no heat source is automatically mapped. Configuration-file and JSON editing are not required.
+
+## Prices already in Home Assistant
+
+Choose `home_assistant` as the price source. The integration reads entities already maintained by your energy integration; it does not need its provider's credentials. Forecast formats vary, so field mappings are explicit.
+
+| Setting | Meaning / default |
+| --- | --- |
+| Electricity price entity | An existing `sensor.*` entity |
+| Gas price entity | Numeric current gas tariff; required when Gas/CV heating is enabled |
+| Electricity forecast attributes | Comma-separated list; default `prices`. Use e.g. `raw_today,raw_tomorrow` only if those actually exist |
+| Start / end / value field | Defaults `start`, `end`, `price` |
+| Interval minutes | Default `60`; used only when a record lacks an end field. Set `15` for quarter-hour records |
+| Electricity price factor | Converts the configured values to EUR/kWh; default `1` |
+| Gas price factor | Converts the sensor state to EUR/m³; default `1` |
+| Confirm all-in prices | Required confirmation that units and inclusion of VAT/taxes/fees have been checked |
+| Electricity / gas surcharge | Adds only your missing contract costs in EUR/kWh / EUR/m³; default `0` |
+| Maximum data age | Default `60` minutes; checks price entity reports and weather retrieval time |
+| Maximum gas carry | Default `36` hours from the latest tariff's start; carried hours are explicitly marked `gas_estimated` |
+
+Use `1` for electricity in EUR/kWh, `0.01` for cents/kWh and `0.001` for EUR/MWh. VAT and supplier fees are not inferred or automatically added. If an entity exposes wholesale prices, convert it into the actual contract tariff or use an appropriate surcharge before trusting its comparison.
+
+The named forecast attributes must contain lists of interval records. For example, a sensor's `prices` list might contain these two records:
+
+| start | end | price |
+| --- | --- | --- |
+| 2026-12-02T15:00:00+01:00 | 2026-12-02T16:00:00+01:00 | 0.245 |
+| 2026-12-02T16:00:00+01:00 | 2026-12-02T17:00:00+01:00 | 0.268 |
+
+Inspect the existing sensor's data under **Developer tools → States**, then enter its attribute and field names in the price form. You do not create or edit these records in the integration.
+
+A value object such as `price: {value: 0.245}` is also supported. Timestamps may be offset-aware ISO 8601 strings, UTC Unix seconds, or Home Assistant datetime objects. Naive local timestamps are rejected, including ambiguous DST times. Duplicate and overlapping intervals are rejected. Missing intervals truncate the plan; a missing quarter is never replaced with the previous price.
+
+For `raw_today` and `raw_tomorrow` objects containing `start`, `end`, `value`, enter `raw_today,raw_tomorrow` in Forecast attributes, `start` in Start field, `end` in End field, and `value` in Value field.
+
+The tomorrow attribute may be missing until publication. Its absence is normal: the plan shows only available consecutive hours. Attribute data is read on entity changes and during the minute safety check, so a newly published day is incorporated without waiting for a cloud-price poll.
+
+If the provider uses a dictionary keyed by time, nested paths, a separate forecast action, or another unsupported structure, choose its numeric current-price state or the direct EnergyZero price source in the UI. A future adapter can add other layouts. No supported adapter can create future prices that your source has not published.
+
+### Current-price-only sensors
+
+Clear the forecast-attributes field to use the electricity sensor's numeric state. That value is assumed to apply to the entire current hour, and the entity must have reported during that hour. The resulting plan contains at most one hour. It does not extend into a later hour merely because the same value remains in state storage.
+
+The gas entity supplies its current numeric tariff. It is assumed to apply to its report's hour, then may be carried forward within the configured gas-age bound and marked estimated. Gas sensor availability and report freshness are still required. A gas forecast attribute adapter is outside this MVP.
+
+Freshness uses Home Assistant's `last_reported`, not only `last_changed`, so an unchanged tariff that is regularly reported can remain fresh. If an upstream integration re-reports old data as fresh, this integration cannot independently detect that; use a trustworthy price source. A valid future interval alone is insufficient when the entity report has gone stale.
+
+## Direct EnergyZero prices
+
+Choose `energyzero` to retrieve EnergyZero's `all_in_with_vat` series from its public price endpoint. Electricity uses quarter-hour intervals; gas uses gas-day intervals. The endpoint returns surrounding days, including tomorrow after publication. Only the explicitly all-in VAT-inclusive series is accepted; no wholesale series is substituted on failure.
+
+Contract surcharges remain configurable. The default gas carry period allows the latest published gas tariff to cover a limited part of a forward plan, matching the website's approach with an explicit bound. The carried tariff is an estimate, not a published next-day gas price.
+
+## Room and limits
+
+| Setting | Default / purpose |
+| --- | --- |
+| Latitude / longitude | Starts from the Home Assistant location; sent to Open-Meteo |
+| Room area | `60 m²` |
+| Heat loss | `50 W/m²` at the model's reference 20 °C temperature difference |
+| Indoor temperature for advice | `19.5 °C`; used if no readable Celsius sensor exists |
+| Comfort target | `20 °C` |
+| Setback target | `16 °C` |
+| Minimum / maximum | `12 °C` / `24 °C` |
+| Indoor temperature entity | Optional for advice; required for control, Celsius only |
+| Maximum indoor report age | `300` seconds |
+
+Require `minimum <= setback <= comfort <= maximum`. Choose values that also fit the actual thermostats' temperature ranges and supported target step. A thermostat already outside your configured bounds prevents control; the integration does not silently clamp or override it.
+
+Minimum/maximum room readings are supervisory cutoffs: reaching the ceiling or falling below the floor disarms optimization and releases owned setpoints to the original thermostat settings. They do not guarantee a room temperature and do not replace equipment frost/overheat protection.
+
+## Heat sources
+
+Enable **Heat pump** and/or **Gas/CV heating** for each room entry. At least one must remain enabled. Source names are arbitrary and do not identify a device API. Here, Gas/CV heating means space heating from a gas-fired central-heating system, not a domestic-hot-water tank.
+
+| Setting | Default / purpose |
+| --- | --- |
+| Heat pump enabled / name | Enabled / `Heat pump` |
+| Heat pump climate entity | Optional for advice; explicit `climate.*` mapping for control |
+| Heat pump heat capacity | `4.5 kW` |
+| COP correction | `100%` of the website's practical air-to-air COP curve |
+| Gas/CV heating enabled / name | Enabled / `Gas/CV heating` |
+| Gas/CV heating climate entity | Optional for advice; separate `climate.*` mapping for control |
+| Gas/CV heating efficiency | Fraction `0.90` means 90% |
+| Gas energy content | `9.77 kWh/m³` |
+| Minimum source dwell | `900` seconds |
+
+All enabled sources need distinct supported climate mappings for control. Reusing an entity across entries is rejected. Devices must already be in heat mode, support a single target-temperature action, and expose Celsius temperatures and valid ranges. Devices that require scripts, switches, HVAC-mode changes, dual setpoint ranges, or Fahrenheit are outside the MVP.
+
+Map only thermostats whose scope matches the configured room or zone. A central Gas/CV heating thermostat can affect other rooms; this integration cannot infer that relationship or isolate those rooms for you.
+
+### What the source metrics mean
+
+| Metric | Short explanation / where to check |
+| --- | --- |
+| Thermal capacity (kW) | Useful heat output, not electrical input. Check heating output in the manufacturer's technical data at relevant outdoor conditions. It determines when the plan suggests gas support |
+| COP | Useful heat divided by electrical energy. The integration estimates it from outdoor temperature; it is not a measured device value |
+| COP correction (%) | `100` keeps the website's estimated curve; `90` reduces it by 10%. Use measured performance or suitable technical data to tune the estimate |
+| Gas/CV heating efficiency | Fraction of gas energy delivered as useful heat. `0.90` means 90%. Verify the basis in your equipment documentation; do not enter `90` into a fraction field |
+| Gas energy (kWh/m³) | Energy in a cubic metre of supplied gas. Check supplier/calorific-value information; it can vary by gas supply and accounting basis |
+| Minimum source dwell | Time before another economic source selection. It does not delay safety stops, manual pause or new schedule temperatures |
+
+The original website uses these examples, retained for context:
+
+| Website example | Example inputs |
+| --- | --- |
+| Mitsubishi SCM40ZS-W heat pump/air conditioner | `4.5 kW` thermal capacity; `100%` COP correction |
+| Intergas 28/24A Gas/CV heating | `0.90` (90%) efficiency; gas energy `9.77 kWh/m³` |
+
+These are website assumptions, not specifications discovered from Home Assistant or verified for your installation. Check your own device's technical documentation and gas-supplier information before using the values. The model names do not select a device driver or change its controls.
+
+## Weekly schedules
+
+Open the schedule group during setup or **Configure**. Choose **Add a comfort period**, select one or more weekdays, pick its start/end times, and set the comfort temperature. Use **Edit a comfort period** or **Remove a comfort period** to maintain an existing period. Choose **Save schedule** to save the complete schedule. No JSON or YAML is entered.
+
+For example, add three windows with the selectors:
+
+| Weekdays | Start | End | Temperature |
+| --- | --- | --- | --- |
+| Monday–Friday | 06:30 | 09:00 | 20 °C |
+| Monday–Friday | 17:00 | 22:30 | 20 °C |
+| Saturday–Sunday | 08:00 | 23:00 | 20.5 °C |
+
+Times are local to the Home Assistant timezone captured during initial setup. A window that ends earlier than it starts runs overnight, starting on the named weekdays. Overlapping windows, including Sunday/Monday overlaps, are rejected.
+
+Outside all configured windows, the target is setback. Keeping no windows means a constant comfort target. Comfort windows must stay between the configured setback and maximum. DST schedules follow local wall time: a repeated hour repeats its applicable window; a nonexistent spring hour has no real-time slot. All forecast/control timestamps remain UTC-aware.
+
+The plan has hourly price slots. Its current target is recomputed every minute, including a schedule starting at e.g. 06:30. Future slots display the target at their hour's start, so an hourly timeline cannot show every within-hour schedule boundary. The controller acts only on the newly recomputed current target.
+
+## Dashboard
+
+The MVP installs native Home Assistant configuration flows and entities. It does not ship a custom dashboard or a visual timeline card. Any proposed visual plan/dashboard is a design preview until implemented. The current Forward plan entity provides the data; Home Assistant's own cards provide the overview.
+
+Add the entities with Home Assistant's dashboard editor:
+
+1. Open a dashboard and choose **Edit dashboard → Add card**.
+2. Select an **Entities** card and give it a name such as Heating plan.
+3. Use the entity picker to add Electricity price, Gas price, Heat pump heat price, Gas/CV heat price, Recommended source, Forward plan, Plan status and Control status from your Smart house heating device.
+4. Add Automatic heating control only when you want its explicit enable/pause switch on the dashboard.
+5. Save the card and dashboard.
+
+Entity IDs depend on your chosen entry name and entity registry. Use the integration's device page to find the right entities; no YAML editing or guessed entity IDs are needed.
+
+The Forward plan entity's `slots` attribute contains timestamped source recommendations, targets, tariffs, forecast temperatures, COP, heat costs and gas-estimate flags. Its `switches` attribute lists changes between consecutive recommendations. These large attributes are excluded from normal recorder history by the integration.

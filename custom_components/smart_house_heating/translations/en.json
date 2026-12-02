@@ -1,0 +1,357 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Zone and prices",
+        "description": "Choose a name for this room or zone and where its energy prices come from. You can finish setup without connecting heating devices. Automatic control starts off.",
+        "data": {
+          "name": "Zone name",
+          "price_source": "Price source"
+        },
+        "data_description": {
+          "name": "For example: Living room. Use one zone for devices that heat the same space.",
+          "price_source": "Use sensors already in Home Assistant, or public Dutch all-in prices from EnergyZero. Check that the selected prices match your own contract."
+        }
+      },
+      "prices": {
+        "title": "Price mapping",
+        "description": "Choose your price sensors and the forecast fields they provide. All electricity values are compared in EUR/kWh; gas uses EUR/m³. Published next-day prices extend the forward plan automatically. Add a correction only for costs that are missing.",
+        "data": {
+          "electricity_price_entity_id": "Electricity price sensor",
+          "gas_price_entity_id": "Gas price sensor",
+          "electricity_price_attributes": "Forecast data names (comma separated)",
+          "electricity_start_key": "Start-time field name",
+          "electricity_end_key": "End-time field name",
+          "electricity_value_key": "Price field name",
+          "electricity_interval_minutes": "Price interval when no end time is supplied (minutes)",
+          "electricity_price_factor": "Electricity unit conversion factor",
+          "gas_price_factor": "Gas unit conversion factor",
+          "prices_all_in_confirmed": "I confirm these prices include VAT, taxes and supplier fees",
+          "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
+          "gas_surcharge": "Additional gas correction (EUR/m³)",
+          "max_data_age_minutes": "Maximum age of price and weather data (minutes)",
+          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
+        },
+        "data_description": {
+          "electricity_price_entity_id": "Select an existing sensor with your electricity price and, when available, published forecast prices.",
+          "gas_price_entity_id": "Select your gas price sensor when Gas/CV heating is included. Convert its value to EUR/m³.",
+          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast.",
+          "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
+          "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
+          "electricity_value_key": "The name used for the price in each forecast record, such as price.",
+          "electricity_interval_minutes": "Choose the actual length of one supplied price record, such as 15 or 60 minutes. Used only when its end time is missing.",
+          "electricity_price_factor": "1 for EUR/kWh; 0.01 for cents/kWh; 0.001 for EUR/MWh. Check your price sensor’s unit.",
+          "gas_price_factor": "1 for EUR/m³; 0.01 for cents/m³. A price per kWh needs conversion using your gas energy content.",
+          "prices_all_in_confirmed": "Check VAT, energy taxes, supplier charges and units before confirming. VAT-inclusive wholesale prices alone are not all-in prices.",
+          "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
+          "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
+          "max_data_age_minutes": "Automatic optimization pauses when prices or weather data are older than this limit.",
+          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
+        }
+      },
+      "room": {
+        "title": "Room and safety limits",
+        "description": "Set the room estimate, comfort temperature and operating limits. Automatic control needs a fresh indoor sensor in °C. Keep your thermostat and its frost and overheating protection enabled.",
+        "data": {
+          "latitude": "Latitude for weather forecast",
+          "longitude": "Longitude for weather forecast",
+          "room_area_m2": "Room area (m²)",
+          "heat_loss_w_m2": "Heat loss at 20 °C difference (W/m²)",
+          "inside_temperature": "Indoor temperature for advice without a sensor (°C)",
+          "target_temperature": "Continuous comfort target (°C)",
+          "setback_temperature": "Setback and non-selected source target (°C)",
+          "min_temperature": "Lower indoor safety limit (°C)",
+          "max_temperature": "Upper indoor safety limit (°C)",
+          "indoor_temperature_entity_id": "Indoor temperature sensor (required for control; °C)",
+          "indoor_max_age_seconds": "Maximum indoor reading age (seconds)"
+        },
+        "data_description": {
+          "latitude": "Used only to request the outdoor temperature forecast for this location.",
+          "longitude": "Used only to request the outdoor temperature forecast for this location.",
+          "room_area_m2": "Website example: 60 m². Enter the floor area heated by the sources in this zone.",
+          "heat_loss_w_m2": "Website example: 50 W/m² at a 20 °C indoor/outdoor difference. Use a building assessment or installer estimate.",
+          "inside_temperature": "Used for advice when no indoor sensor is selected. This fixed estimate cannot enable automatic control.",
+          "target_temperature": "Comfort target when there are no schedule periods. Choose a value your thermostat supports.",
+          "setback_temperature": "Used outside comfort periods and for a source that is not selected. Keep it between the lower limit and comfort target.",
+          "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
+          "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
+          "indoor_temperature_entity_id": "Select the temperature sensor for this zone. Automatic control requires its readings in °C.",
+          "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time."
+        }
+      },
+      "sources": {
+        "title": "Heating sources",
+        "description": "Pre-filled values are examples from the website. Check your device manual or installer before enabling automatic control. Select existing thermostats; devices must already be in heat mode and report °C. Manual changes pause control.",
+        "data": {
+          "heat_pump_enabled": "Include Heat pump (Airco)",
+          "heat_pump_name": "Heat pump (Airco) name",
+          "heat_pump_entity_id": "Heat pump (Airco) thermostat (optional for advice)",
+          "heat_pump_capacity_kw": "Heat pump thermal capacity (kW)",
+          "cop_correction": "COP curve correction (%)",
+          "boiler_enabled": "Include Gas/CV heating",
+          "boiler_name": "Gas/CV heating name",
+          "boiler_entity_id": "Gas/CV heating thermostat (optional for advice)",
+          "boiler_efficiency": "Gas/CV heating efficiency (fraction)",
+          "gas_energy_kwh_m3": "Gas energy content (kWh/m³)",
+          "min_dwell_seconds": "Minimum source selection dwell (seconds)",
+          "heat_pump_model": "Heat pump (Airco) make and model",
+          "boiler_model": "Gas/CV heating make and model"
+        },
+        "data_description": {
+          "heat_pump_enabled": "Include Heat pump (Airco) in the price comparison and plan.",
+          "heat_pump_name": "A recognizable name, such as Heat pump (Airco).",
+          "heat_pump_entity_id": "Select the existing heat pump/airco thermostat. Leave blank for advice only. Control adjusts its target temperature and never changes the operating mode.",
+          "heat_pump_capacity_kw": "Website example: 4.5 kW of delivered heat, not electrical input. Check heating output in the device manual or with your installer.",
+          "cop_correction": "100% uses the website example curve; 90% lowers its COP estimate by 10%. Check against device documentation or measured performance.",
+          "boiler_enabled": "Include Gas/CV heating in the price comparison and plan.",
+          "boiler_name": "A recognizable name, such as Gas/CV heating.",
+          "boiler_entity_id": "Select the existing Gas/CV heating thermostat. Leave blank for advice only. Map each device to one source and one zone.",
+          "boiler_efficiency": "Fraction: 0.90 = 90%. This is the website example; check device or installer documentation using the same energy basis as gas content.",
+          "gas_energy_kwh_m3": "Website example: 9.77 kWh per m³ of gas. Check energy content and units in your fuel or contract documentation.",
+          "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
+          "heat_pump_model": "Website example: Mitsubishi SCM40ZS-W. Check your device label or manual; this example does not verify your device or its specifications.",
+          "boiler_model": "Website example: Intergas 28/24A. Check your device label or manual; this example does not verify your device or its specifications."
+        }
+      },
+      "schedule": {
+        "title": "Weekly comfort schedule",
+        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.",
+        "menu_options": {
+          "add_window": "Add a comfort period",
+          "edit_window": "Edit a comfort period",
+          "remove_window": "Remove a comfort period",
+          "finish": "Save schedule"
+        }
+      },
+      "window": {
+        "title": "Comfort period",
+        "description": "Choose the days, start and end times, and temperature. Periods may cross midnight but must not overlap. Use a temperature supported by your thermostat and within the zone limits.",
+        "data": {
+          "days": "Days",
+          "start": "Start time",
+          "end": "End time",
+          "temperature": "Comfort temperature (°C)"
+        },
+        "data_description": {
+          "days": "For a period that crosses midnight, select the day on which it starts.",
+          "start": "Local start time in the Home Assistant time zone.",
+          "end": "Local end time. An earlier time continues into the following day.",
+          "temperature": "Use a value between the zone setback and upper safety limit that matches the thermostat temperature step."
+        }
+      },
+      "edit_window": {
+        "title": "Edit a comfort period",
+        "description": "Select the period you want to change.",
+        "data": {
+          "window": "Comfort period"
+        }
+      },
+      "remove_window": {
+        "title": "Remove a comfort period",
+        "description": "Select the period to remove. Removing the last period returns the zone to continuous comfort.",
+        "data": {
+          "window": "Comfort period"
+        }
+      },
+      "finish": {
+        "title": "Check configuration",
+        "description": "The schedule could not be saved. Check the zone settings and comfort periods before saving again."
+      }
+    },
+    "error": {
+      "invalid_configuration": "Check the selected price sensors, all-in confirmation and units. Require minimum ≤ setback ≤ comfort ≤ maximum, unique thermostat mappings, and valid comfort periods that do not overlap."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Smart house heating",
+        "menu_options": {
+          "user": "Zone and prices",
+          "prices": "Price mapping",
+          "room": "Room and safety limits",
+          "sources": "Heating sources",
+          "schedule": "Weekly comfort schedule"
+        }
+      },
+      "user": {
+        "title": "Zone and prices",
+        "description": "Choose a name for this room or zone and where its energy prices come from. You can finish setup without connecting heating devices. Automatic control starts off.",
+        "data": {
+          "name": "Zone name",
+          "price_source": "Price source"
+        },
+        "data_description": {
+          "name": "For example: Living room. Use one zone for devices that heat the same space.",
+          "price_source": "Use sensors already in Home Assistant, or public Dutch all-in prices from EnergyZero. Check that the selected prices match your own contract."
+        }
+      },
+      "prices": {
+        "title": "Price mapping",
+        "description": "Choose your price sensors and the forecast fields they provide. All electricity values are compared in EUR/kWh; gas uses EUR/m³. Published next-day prices extend the forward plan automatically. Add a correction only for costs that are missing.",
+        "data": {
+          "electricity_price_entity_id": "Electricity price sensor",
+          "gas_price_entity_id": "Gas price sensor",
+          "electricity_price_attributes": "Forecast data names (comma separated)",
+          "electricity_start_key": "Start-time field name",
+          "electricity_end_key": "End-time field name",
+          "electricity_value_key": "Price field name",
+          "electricity_interval_minutes": "Price interval when no end time is supplied (minutes)",
+          "electricity_price_factor": "Electricity unit conversion factor",
+          "gas_price_factor": "Gas unit conversion factor",
+          "prices_all_in_confirmed": "I confirm these prices include VAT, taxes and supplier fees",
+          "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
+          "gas_surcharge": "Additional gas correction (EUR/m³)",
+          "max_data_age_minutes": "Maximum age of price and weather data (minutes)",
+          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
+        },
+        "data_description": {
+          "electricity_price_entity_id": "Select an existing sensor with your electricity price and, when available, published forecast prices.",
+          "gas_price_entity_id": "Select your gas price sensor when Gas/CV heating is included. Convert its value to EUR/m³.",
+          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast.",
+          "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
+          "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
+          "electricity_value_key": "The name used for the price in each forecast record, such as price.",
+          "electricity_interval_minutes": "Choose the actual length of one supplied price record, such as 15 or 60 minutes. Used only when its end time is missing.",
+          "electricity_price_factor": "1 for EUR/kWh; 0.01 for cents/kWh; 0.001 for EUR/MWh. Check your price sensor’s unit.",
+          "gas_price_factor": "1 for EUR/m³; 0.01 for cents/m³. A price per kWh needs conversion using your gas energy content.",
+          "prices_all_in_confirmed": "Check VAT, energy taxes, supplier charges and units before confirming. VAT-inclusive wholesale prices alone are not all-in prices.",
+          "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
+          "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
+          "max_data_age_minutes": "Automatic optimization pauses when prices or weather data are older than this limit.",
+          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
+        }
+      },
+      "room": {
+        "title": "Room and safety limits",
+        "description": "Set the room estimate, comfort temperature and operating limits. Automatic control needs a fresh indoor sensor in °C. Keep your thermostat and its frost and overheating protection enabled.",
+        "data": {
+          "latitude": "Latitude for weather forecast",
+          "longitude": "Longitude for weather forecast",
+          "room_area_m2": "Room area (m²)",
+          "heat_loss_w_m2": "Heat loss at 20 °C difference (W/m²)",
+          "inside_temperature": "Indoor temperature for advice without a sensor (°C)",
+          "target_temperature": "Continuous comfort target (°C)",
+          "setback_temperature": "Setback and non-selected source target (°C)",
+          "min_temperature": "Lower indoor safety limit (°C)",
+          "max_temperature": "Upper indoor safety limit (°C)",
+          "indoor_temperature_entity_id": "Indoor temperature sensor (required for control; °C)",
+          "indoor_max_age_seconds": "Maximum indoor reading age (seconds)"
+        },
+        "data_description": {
+          "latitude": "Used only to request the outdoor temperature forecast for this location.",
+          "longitude": "Used only to request the outdoor temperature forecast for this location.",
+          "room_area_m2": "Website example: 60 m². Enter the floor area heated by the sources in this zone.",
+          "heat_loss_w_m2": "Website example: 50 W/m² at a 20 °C indoor/outdoor difference. Use a building assessment or installer estimate.",
+          "inside_temperature": "Used for advice when no indoor sensor is selected. This fixed estimate cannot enable automatic control.",
+          "target_temperature": "Comfort target when there are no schedule periods. Choose a value your thermostat supports.",
+          "setback_temperature": "Used outside comfort periods and for a source that is not selected. Keep it between the lower limit and comfort target.",
+          "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
+          "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
+          "indoor_temperature_entity_id": "Select the temperature sensor for this zone. Automatic control requires its readings in °C.",
+          "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time."
+        }
+      },
+      "sources": {
+        "title": "Heating sources",
+        "description": "Pre-filled values are examples from the website. Check your device manual or installer before enabling automatic control. Select existing thermostats; devices must already be in heat mode and report °C. Manual changes pause control.",
+        "data": {
+          "heat_pump_enabled": "Include Heat pump (Airco)",
+          "heat_pump_name": "Heat pump (Airco) name",
+          "heat_pump_entity_id": "Heat pump (Airco) thermostat (optional for advice)",
+          "heat_pump_capacity_kw": "Heat pump thermal capacity (kW)",
+          "cop_correction": "COP curve correction (%)",
+          "boiler_enabled": "Include Gas/CV heating",
+          "boiler_name": "Gas/CV heating name",
+          "boiler_entity_id": "Gas/CV heating thermostat (optional for advice)",
+          "boiler_efficiency": "Gas/CV heating efficiency (fraction)",
+          "gas_energy_kwh_m3": "Gas energy content (kWh/m³)",
+          "min_dwell_seconds": "Minimum source selection dwell (seconds)",
+          "heat_pump_model": "Heat pump (Airco) make and model",
+          "boiler_model": "Gas/CV heating make and model"
+        },
+        "data_description": {
+          "heat_pump_enabled": "Include Heat pump (Airco) in the price comparison and plan.",
+          "heat_pump_name": "A recognizable name, such as Heat pump (Airco).",
+          "heat_pump_entity_id": "Select the existing heat pump/airco thermostat. Leave blank for advice only. Control adjusts its target temperature and never changes the operating mode.",
+          "heat_pump_capacity_kw": "Website example: 4.5 kW of delivered heat, not electrical input. Check heating output in the device manual or with your installer.",
+          "cop_correction": "100% uses the website example curve; 90% lowers its COP estimate by 10%. Check against device documentation or measured performance.",
+          "boiler_enabled": "Include Gas/CV heating in the price comparison and plan.",
+          "boiler_name": "A recognizable name, such as Gas/CV heating.",
+          "boiler_entity_id": "Select the existing Gas/CV heating thermostat. Leave blank for advice only. Map each device to one source and one zone.",
+          "boiler_efficiency": "Fraction: 0.90 = 90%. This is the website example; check device or installer documentation using the same energy basis as gas content.",
+          "gas_energy_kwh_m3": "Website example: 9.77 kWh per m³ of gas. Check energy content and units in your fuel or contract documentation.",
+          "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
+          "heat_pump_model": "Website example: Mitsubishi SCM40ZS-W. Check your device label or manual; this example does not verify your device or its specifications.",
+          "boiler_model": "Website example: Intergas 28/24A. Check your device label or manual; this example does not verify your device or its specifications."
+        }
+      },
+      "schedule": {
+        "title": "Weekly comfort schedule",
+        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.",
+        "menu_options": {
+          "add_window": "Add a comfort period",
+          "edit_window": "Edit a comfort period",
+          "remove_window": "Remove a comfort period",
+          "finish": "Save schedule"
+        }
+      },
+      "window": {
+        "title": "Comfort period",
+        "description": "Choose the days, start and end times, and temperature. Periods may cross midnight but must not overlap. Use a temperature supported by your thermostat and within the zone limits.",
+        "data": {
+          "days": "Days",
+          "start": "Start time",
+          "end": "End time",
+          "temperature": "Comfort temperature (°C)"
+        },
+        "data_description": {
+          "days": "For a period that crosses midnight, select the day on which it starts.",
+          "start": "Local start time in the Home Assistant time zone.",
+          "end": "Local end time. An earlier time continues into the following day.",
+          "temperature": "Use a value between the zone setback and upper safety limit that matches the thermostat temperature step."
+        }
+      },
+      "edit_window": {
+        "title": "Edit a comfort period",
+        "description": "Select the period you want to change.",
+        "data": {
+          "window": "Comfort period"
+        }
+      },
+      "remove_window": {
+        "title": "Remove a comfort period",
+        "description": "Select the period to remove. Removing the last period returns the zone to continuous comfort.",
+        "data": {
+          "window": "Comfort period"
+        }
+      },
+      "finish": {
+        "title": "Check configuration",
+        "description": "The schedule could not be saved. Check the zone settings and comfort periods before saving again."
+      }
+    },
+    "error": {
+      "invalid_configuration": "Check the selected price sensors, all-in confirmation and units. Require minimum ≤ setback ≤ comfort ≤ maximum, unique thermostat mappings, and valid comfort periods that do not overlap."
+    }
+  },
+  "selector": {
+    "price_source": {
+      "options": {
+        "home_assistant": "Existing Home Assistant price sensors",
+        "energyzero": "EnergyZero public Dutch prices"
+      }
+    },
+    "weekdays": {
+      "options": {
+        "0": "Monday",
+        "1": "Tuesday",
+        "2": "Wednesday",
+        "3": "Thursday",
+        "4": "Friday",
+        "5": "Saturday",
+        "6": "Sunday"
+      }
+    }
+  }
+}

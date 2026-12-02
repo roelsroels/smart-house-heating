@@ -1,0 +1,329 @@
+"""Price acquisition, advisory planning, and independent safety supervision."""
+
+import asyncio
+import logging
+import math
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+from homeassistant.components.climate import ClimateEntityFeature
+from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.core import Context, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+
+from .const import DOMAIN
+from .controller import ClimateSnapshot, SafeController
+from .models import Forecast, PricePoint, Settings
+from .planner import build_plan
+from .providers import async_fetch_forecast, fetch_weather, parse_entity_electricity
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def finite(value):
+    """Unknown, unavailable, null, booleans and nonfinite numbers are missing."""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        result = float(value)
+    except ValueError, TypeError, OverflowError:
+        return None
+    return result if math.isfinite(result) else None
+
+
+class HAClimateAdapter:
+    """Only bounded set_temperature is exposed to the safety controller."""
+
+    def __init__(self, hass, store):
+        self.hass = hass
+        self.store = store
+        self.context = None
+
+    async def read(self, entity_id):
+        return self.snapshot_from_state(entity_id, self.hass.states.get(entity_id))
+
+    def snapshot_from_state(self, entity_id, state):
+        """Use the event's state so transient manual changes cannot disappear."""
+        if state is None:
+            return None
+        attributes = state.attributes
+        features = finite(attributes.get("supported_features", 0))
+        supported = features is not None and features >= 0 and features.is_integer()
+        return ClimateSnapshot(
+            entity_id=entity_id,
+            hvac_mode=state.state,
+            target_temperature=finite(attributes.get(ATTR_TEMPERATURE)),
+            temperature_unit=attributes.get("temperature_unit"),
+            min_temperature=finite(attributes.get("min_temp")),
+            max_temperature=finite(attributes.get("max_temp")),
+            available=state.state not in ("unknown", "unavailable")
+            and supported
+            and bool(int(features) & ClimateEntityFeature.TARGET_TEMPERATURE),
+        )
+
+    async def write(self, entity_id, target):
+        snapshot = await self.read(entity_id)
+        if (
+            not SafeController._snapshot_usable(snapshot, entity_id)
+            or not snapshot.min_temperature <= target <= snapshot.max_temperature
+        ):
+            raise ValueError("Thermostat cannot safely accept a Celsius heat target")
+        # Reject targets the device would silently round. Users can select
+        # compatible comfort/setback/schedule values without hidden adjustments.
+        state = self.hass.states.get(entity_id)
+        if "target_temp_step" in state.attributes:
+            step = finite(state.attributes["target_temp_step"])
+            if step is None or step <= 0 or abs(target / step - round(target / step)) > 1e-6:
+                raise ValueError("Temperature is not compatible with the thermostat target step")
+        async with asyncio.timeout(15):
+            await self.hass.services.async_call(
+                "climate",
+                "set_temperature",
+                {"entity_id": entity_id, "temperature": target},
+                blocking=True,
+                context=Context(user_id=self.context.user_id, parent_id=self.context.id)
+                if self.context
+                else Context(),
+            )
+
+    async def save_journal(self, journal):
+        await self.store.async_save(journal)
+
+
+class HeatingCoordinator(DataUpdateCoordinator):
+    """Poll clouds every 15 minutes; supervise control every minute and on state changes."""
+
+    def __init__(self, hass, entry, options):
+        super().__init__(
+            hass, _LOGGER, name=DOMAIN, config_entry=entry, update_interval=timedelta(minutes=15)
+        )
+        self.entry = entry
+        self.options = options
+        self.settings = Settings.from_mapping(options)
+        self.session = async_get_clientsession(hass)
+        self.store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.ownership")
+        self.adapter = HAClimateAdapter(hass, self.store)
+        self.controller = None
+        self.forecast = Forecast(
+            (), (), (), datetime.min.replace(tzinfo=UTC), datetime.min.replace(tzinfo=UTC)
+        )
+        self.plan = None
+        self.last_error = None
+        self._unsubscribers = []
+        self._tick_lock = asyncio.Lock()
+        self._closing = False
+
+    async def async_initialize(self):
+        journal = await self.store.async_load()
+        self.controller = SafeController(
+            self.adapter, journal=journal, min_dwell_seconds=self.options["min_dwell_seconds"]
+        )
+        await self.controller.async_recover()
+        # Failed initial data retrieval still exposes a clear advisory status.
+        await self.async_refresh()
+
+    @callback
+    def async_start(self):
+        self._unsubscribers.append(
+            async_track_time_interval(self.hass, self.async_tick, timedelta(minutes=1))
+        )
+        watched = self.mapped_entities + [
+            self.options.get(key)
+            for key in (
+                "indoor_temperature_entity_id",
+                "electricity_price_entity_id",
+                "gas_price_entity_id",
+            )
+        ]
+        watched = [entity_id for entity_id in watched if entity_id]
+        if watched:
+            self._unsubscribers.append(
+                async_track_state_change_event(self.hass, watched, self.async_state_changed)
+            )
+
+    @property
+    def mapped_entities(self):
+        return [
+            s.climate_entity_id
+            for s in (self.settings.heat_pump, self.settings.boiler)
+            if s and s.climate_entity_id
+        ]
+
+    def indoor(self):
+        state = self.hass.states.get(self.options.get("indoor_temperature_entity_id", ""))
+        if (
+            state is None
+            or state.attributes.get("unit_of_measurement") != UnitOfTemperature.CELSIUS
+        ):
+            return None, None
+        return finite(state.state), state.last_reported
+
+    def _local_forecast(self, now, weather, weather_fetched_at):
+        electricity = self.hass.states.get(self.options.get("electricity_price_entity_id", ""))
+        if electricity is None or electricity.state in ("unknown", "unavailable"):
+            raise ValueError("Electricity price sensor is unavailable")
+        names = [
+            name.strip()
+            for name in self.options["electricity_price_attributes"].split(",")
+            if name.strip()
+        ]
+        if names:
+            points = parse_entity_electricity(
+                electricity.attributes,
+                names,
+                start_key=self.options["electricity_start_key"],
+                end_key=self.options["electricity_end_key"],
+                value_key=self.options["electricity_value_key"],
+                interval_minutes=self.options["electricity_interval_minutes"],
+                factor=self.options["electricity_price_factor"],
+            )
+        else:
+            value = finite(electricity.state)
+            if value is None:
+                raise ValueError("Current electricity price is not numeric")
+            start = now.replace(minute=0, second=0, microsecond=0)
+            # A stale current-only value must never be extended into a new hour.
+            if electricity.last_reported < start:
+                raise ValueError("Current-only electricity price has not been reported this hour")
+            points = (
+                PricePoint(
+                    start,
+                    start + timedelta(hours=1),
+                    value * self.options["electricity_price_factor"],
+                ),
+            )
+        gas_points = ()
+        updated = electricity.last_reported
+        if self.settings.boiler:
+            gas = self.hass.states.get(self.options.get("gas_price_entity_id", ""))
+            value = finite(gas.state) if gas else None
+            if value is None:
+                raise ValueError("Gas price sensor is unavailable or not numeric")
+            updated = min(updated, gas.last_reported)
+            # Explicitly bounded current gas tariff; planner labels carry-forward.
+            start = gas.last_reported.replace(minute=0, second=0, microsecond=0)
+            gas_points = (
+                PricePoint(
+                    start, start + timedelta(hours=1), value * self.options["gas_price_factor"]
+                ),
+            )
+        return Forecast(tuple(points), gas_points, tuple(weather), updated, weather_fetched_at)
+
+    async def _async_update_data(self):
+        if self._closing:
+            return self.plan
+        now = datetime.now(UTC)
+        try:
+            if self.options["price_source"] == "energyzero":
+                forecast = await async_fetch_forecast(self.session, self.settings, now)
+            else:
+                weather = await fetch_weather(self.session, self.settings, now)
+                forecast = self._local_forecast(now, weather, now)
+            if self._closing:
+                return self.plan
+            self.forecast = forecast
+            self.last_error = None
+        except (ValueError, TypeError, KeyError, TimeoutError, OSError) as err:
+            self.last_error = type(err).__name__
+            _LOGGER.debug("Price/weather update failed: %s", err)
+        if self._closing:
+            return self.plan
+        await self._rebuild(now)
+        return self.plan
+
+    async def _rebuild(self, now):
+        if self.options["price_source"] == "home_assistant" and self.forecast:
+            try:
+                self.forecast = self._local_forecast(
+                    now, self.forecast.weather, self.forecast.weather_fetched_at
+                )
+            except ValueError, TypeError, KeyError:
+                self.forecast = replace(self.forecast, electricity=(), gas=())
+                self.last_error = "invalid_local_prices"
+        inside, _ = self.indoor()
+        self.plan = build_plan(
+            self.settings,
+            self.forecast,
+            now,
+            inside if inside is not None else self.options["inside_temperature"],
+        )
+
+    async def async_state_changed(self, event):
+        if self._closing:
+            return
+        if event.data["entity_id"] in self.mapped_entities:
+            entity_id = event.data["entity_id"]
+            snapshot = self.adapter.snapshot_from_state(entity_id, event.data.get("new_state"))
+            if snapshot is None:
+                snapshot = ClimateSnapshot(entity_id, "unavailable", None, available=False)
+            await self.controller.async_external_change(snapshot, now=datetime.now(UTC))
+        await self.async_tick()
+
+    async def async_tick(self, now=None):
+        if self._closing:
+            return
+        async with self._tick_lock:
+            if self._closing:
+                return
+            now = now or datetime.now(UTC)
+            await self._rebuild(now)
+            if not self.controller.armed:
+                if self.controller.recovery_pending:
+                    await self.controller.async_recover(now=now)
+            else:
+                await self._control(now)
+            self.async_set_updated_data(self.plan)
+
+    async def _control(self, now):
+        slot = self.plan.slots[0] if self.plan and self.plan.slots else None
+        selected = []
+        if slot:
+            for kind, source in (("hp", self.settings.heat_pump), ("gas", self.settings.boiler)):
+                if source and source.climate_entity_id and slot.strategy in (kind, "hybrid"):
+                    selected.append(source.climate_entity_id)
+        complete_mapping = all(
+            s.climate_entity_id for s in (self.settings.heat_pump, self.settings.boiler) if s
+        )
+        inside, updated = self.indoor()
+        await self.controller.async_cycle(
+            now=now,
+            mapped_entities=self.mapped_entities if complete_mapping else [],
+            selected_entities=selected,
+            target_temperature=slot.target_temperature
+            if slot
+            else self.settings.target_temperature,
+            setback_temperature=self.settings.setback_temperature,
+            min_temperature=self.settings.min_temperature,
+            max_temperature=self.settings.max_temperature,
+            prices_fresh=bool(slot and slot.start <= now < slot.end),
+            indoor_temperature=inside,
+            indoor_updated_at=updated,
+            max_indoor_age_seconds=self.options["indoor_max_age_seconds"],
+        )
+
+    async def async_arm(self, context=None):
+        if self._closing:
+            return
+        self.adapter.context = context
+        await self.controller.async_arm()
+        if self._closing:
+            await self.controller.async_disarm("unloaded")
+            return
+        await self.async_tick()
+
+    async def async_pause(self):
+        await self.controller.async_disarm()
+        if not self._closing:
+            self.async_set_updated_data(self.plan)
+
+    async def async_close(self):
+        self._closing = True
+        for unsubscribe in self._unsubscribers:
+            unsubscribe()
+        self._unsubscribers.clear()
+        async with self._tick_lock:
+            if self.controller is not None:
+                await self.controller.async_disarm("unloaded")

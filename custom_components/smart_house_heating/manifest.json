@@ -1,0 +1,12 @@
+{
+  "domain": "smart_house_heating",
+  "name": "Smart house heating",
+  "codeowners": ["@roelsroels"],
+  "config_flow": true,
+  "documentation": "https://github.com/roelsroels/smart-house-heating",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/roelsroels/smart-house-heating/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

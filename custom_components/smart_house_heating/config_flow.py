@@ -1,0 +1,495 @@
+"""UI setup and options; configuration never enables heating control."""
+
+import math
+import re
+from copy import deepcopy
+from typing import Any
+
+import probatio as vol
+from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.helpers import selector
+
+from .const import DEFAULTS, DOMAIN
+from .models import ScheduleWindow, Settings, finite_number
+
+
+def number(low: float, high: float, step: float = 0.1):
+    """Use explicit bounds and a numeric text input."""
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=low, max=high, step=step if step >= 0.001 else "any", mode="box"
+        )
+    )
+
+
+def entity(domain: str):
+    return selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
+
+
+def validate_config(data: dict[str, Any]) -> dict[str, Any]:
+    """Validate complete configuration, including manually edited entries."""
+    normalized = {**DEFAULTS, **data}
+    if not isinstance(normalized["name"], str) or not normalized["name"].strip():
+        raise ValueError("Name must not be empty")
+    settings = Settings.from_mapping(normalized)
+    # Round-trip model validation is also used during integration setup.
+    normalized.update(settings.to_mapping())
+    if normalized["price_source"] not in ("home_assistant", "energyzero"):
+        raise ValueError("Invalid price source")
+    if normalized["price_source"] == "home_assistant":
+        if not _is_sensor(normalized.get("electricity_price_entity_id")):
+            raise ValueError("Select an electricity price sensor")
+        if settings.boiler and not _is_sensor(normalized.get("gas_price_entity_id")):
+            raise ValueError("Select a gas price sensor")
+        if normalized["prices_all_in_confirmed"] is not True:
+            raise ValueError("Confirm price units and inclusion of taxes/fees")
+    for key in ("electricity_price_factor", "gas_price_factor"):
+        value = normalized[key]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not 0 < value <= 1000
+        ):
+            raise ValueError("Price factors must be positive finite numbers")
+    for key in (
+        "electricity_price_attributes",
+        "electricity_start_key",
+        "electricity_end_key",
+        "electricity_value_key",
+    ):
+        value = normalized[key]
+        if not isinstance(value, str) or (
+            key in ("electricity_start_key", "electricity_value_key") and not value.strip()
+        ):
+            raise ValueError("Price mapping fields must be strings with a start and value key")
+    names = normalized["electricity_price_attributes"]
+    if names and not any(name.strip() for name in names.split(",")):
+        raise ValueError("Select forecast attributes or leave the field empty for current prices")
+    for key, low, high in (
+        ("indoor_max_age_seconds", 30, 3600),
+        ("min_dwell_seconds", 60, 7200),
+        ("electricity_interval_minutes", 15, 60),
+    ):
+        value = normalized[key]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not low <= value <= high
+        ):
+            raise ValueError("Invalid constraint")
+    if normalized.get("indoor_temperature_entity_id") and not _is_sensor(
+        normalized["indoor_temperature_entity_id"]
+    ):
+        raise ValueError("Select a temperature sensor")
+    inside = normalized["inside_temperature"]
+    if (
+        isinstance(inside, bool)
+        or not isinstance(inside, (int, float))
+        or not math.isfinite(inside)
+        or not 0 <= inside <= 40
+    ):
+        raise ValueError("Invalid advisory indoor temperature")
+    return normalized
+
+
+def _is_sensor(entity_id: Any) -> bool:
+    return isinstance(entity_id, str) and re.fullmatch(r"sensor\.[a-z0-9_]+", entity_id) is not None
+
+
+def schema(section: str, values: dict[str, Any]) -> vol.Schema:
+    """Keep forms grouped by the decision the user is making."""
+    defaults = {**DEFAULTS, **Settings().to_mapping(), **values}
+    fields = {}
+
+    def add(key, validator, optional=False):
+        marker = vol.Optional if optional else vol.Required
+        if optional and not defaults.get(key):
+            fields[marker(key)] = validator
+        else:
+            fields[marker(key, default=defaults[key])] = validator
+
+    if section == "user":
+        add("name", str)
+        add(
+            "price_source",
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=["home_assistant", "energyzero"], translation_key="price_source"
+                )
+            ),
+        )
+    elif section == "prices":
+        if defaults["price_source"] == "home_assistant":
+            add("electricity_price_entity_id", entity("sensor"), True)
+            add("gas_price_entity_id", entity("sensor"), True)
+            for key in (
+                "electricity_price_attributes",
+                "electricity_start_key",
+                "electricity_end_key",
+                "electricity_value_key",
+            ):
+                add(key, str)
+            add("electricity_interval_minutes", number(15, 60, 15))
+            add("electricity_price_factor", number(0.0001, 100, 0.0001))
+            add("gas_price_factor", number(0.0001, 100, 0.0001))
+            add("prices_all_in_confirmed", bool)
+        add("electricity_surcharge", number(-2, 5, 0.0001))
+        add("gas_surcharge", number(-5, 5, 0.0001))
+        add("max_data_age_minutes", number(15, 240, 1))
+        add("max_gas_carry_hours", number(0, 48, 1))
+    elif section == "room":
+        for key, low, high, step in (
+            ("latitude", -90, 90, 0.0001),
+            ("longitude", -180, 180, 0.0001),
+            ("room_area_m2", 1, 1000, 1),
+            ("heat_loss_w_m2", 1, 300, 1),
+            ("inside_temperature", 0, 40, 0.1),
+            ("target_temperature", 5, 30, 0.1),
+            ("setback_temperature", 5, 30, 0.1),
+            ("min_temperature", 5, 30, 0.1),
+            ("max_temperature", 5, 30, 0.1),
+        ):
+            add(key, number(low, high, step))
+        add("indoor_temperature_entity_id", entity("sensor"), True)
+        add("indoor_max_age_seconds", number(30, 3600, 1))
+    elif section == "sources":
+        add("heat_pump_enabled", bool)
+        add("heat_pump_name", str)
+        add("heat_pump_model", str, True)
+        add("heat_pump_entity_id", entity("climate"), True)
+        add("heat_pump_capacity_kw", number(0.1, 50, 0.1))
+        add("cop_correction", number(20, 200, 1))
+        add("boiler_enabled", bool)
+        add("boiler_name", str)
+        add("boiler_model", str, True)
+        add("boiler_entity_id", entity("climate"), True)
+        add("boiler_efficiency", number(0.1, 1.0, 0.01))
+        add("gas_energy_kwh_m3", number(1, 20, 0.01))
+        add("min_dwell_seconds", number(60, 7200, 1))
+    return vol.Schema(fields)
+
+
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+class ScheduleFlowMixin:
+    """Edit a copied weekly schedule with selectors, saving only on Finish."""
+
+    def _schedule_context(self):
+        raise NotImplementedError
+
+    def _ensure_schedule(self):
+        if getattr(self, "_schedule_windows", None) is None:
+            self._schedule_windows = deepcopy(self._schedule_context().get("schedule", []))
+        return self._schedule_windows
+
+    def _window_label(self, index):
+        window = self._ensure_schedule()[index]
+        days = ", ".join(WEEKDAYS[day][:3] for day in window["days"])
+        return f"{days} · {window['start']}–{window['end']} · {window['temperature']:g} °C"
+
+    async def async_step_schedule(self, user_input=None):
+        windows = self._ensure_schedule()
+        choices = ["add_window"]
+        if windows:
+            choices.extend(("edit_window", "remove_window"))
+        choices.append("finish")
+        return self.async_show_menu(
+            step_id="schedule",
+            menu_options=choices,
+            description_placeholders={
+                "windows": "\n".join(self._window_label(index) for index in range(len(windows)))
+                or "No windows: use the configured target continuously.",
+            },
+        )
+
+    async def async_step_add_window(self, user_input=None):
+        self._ensure_schedule()
+        self._editing_window = None
+        return await self.async_step_window(user_input)
+
+    def _choose_window_schema(self):
+        return vol.Schema(
+            {
+                vol.Required("window"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            {"value": str(index), "label": self._window_label(index)}
+                            for index in range(len(self._ensure_schedule()))
+                        ],
+                    )
+                ),
+            }
+        )
+
+    def _window_index(self, value):
+        if not isinstance(value, str) or not value.isdigit():
+            raise ValueError("Invalid window")
+        index = int(value)
+        if not 0 <= index < len(self._ensure_schedule()):
+            raise ValueError("Invalid window")
+        return index
+
+    async def async_step_edit_window(self, user_input=None):
+        if not self._ensure_schedule():
+            return await self.async_step_schedule()
+        errors = {}
+        if user_input is not None:
+            try:
+                self._editing_window = self._window_index(user_input.get("window"))
+            except ValueError:
+                errors["base"] = "invalid_configuration"
+            else:
+                return await self.async_step_window()
+        return self.async_show_form(
+            step_id="edit_window", data_schema=self._choose_window_schema(), errors=errors
+        )
+
+    async def async_step_remove_window(self, user_input=None):
+        if not self._ensure_schedule():
+            return await self.async_step_schedule()
+        errors = {}
+        if user_input is not None:
+            try:
+                index = self._window_index(user_input.get("window"))
+            except ValueError:
+                errors["base"] = "invalid_configuration"
+            else:
+                self._schedule_windows.pop(index)
+                return await self.async_step_schedule()
+        return self.async_show_form(
+            step_id="remove_window", data_schema=self._choose_window_schema(), errors=errors
+        )
+
+    @staticmethod
+    def _minute_time(value):
+        if not isinstance(value, str):
+            raise ValueError("Select a time")
+        parts = value.split(":")
+        if len(parts) == 3 and parts[2] == "00":
+            return ":".join(parts[:2])
+        if len(parts) == 2:
+            return value
+        raise ValueError("Schedule times must use whole minutes")
+
+    async def async_step_window(self, user_input=None):
+        windows = self._ensure_schedule()
+        index = getattr(self, "_editing_window", None)
+        settings = Settings.from_mapping(self._schedule_context())
+        values = (
+            windows[index]
+            if index is not None
+            else {
+                "days": [0, 1, 2, 3, 4],
+                "start": "07:00",
+                "end": "22:00",
+                "temperature": settings.target_temperature,
+            }
+        )
+        errors = {}
+        if user_input is not None:
+            values = {**values, **user_input}
+            try:
+                days = user_input["days"]
+                if not isinstance(days, list) or any(isinstance(day, bool) for day in days):
+                    raise ValueError("Select weekdays")
+                window = ScheduleWindow(
+                    tuple(int(day) for day in days),
+                    self._minute_time(user_input["start"]),
+                    self._minute_time(user_input["end"]),
+                    finite_number(user_input["temperature"]),
+                )
+                candidate = deepcopy(windows)
+                record = {
+                    "days": list(window.days),
+                    "start": window.start,
+                    "end": window.end,
+                    "temperature": window.temperature,
+                }
+                if index is None:
+                    candidate.append(record)
+                else:
+                    candidate[index] = record
+                Settings.from_mapping({**self._schedule_context(), "schedule": candidate})
+            except ValueError, TypeError, KeyError:
+                errors["base"] = "invalid_configuration"
+            else:
+                self._schedule_windows = candidate
+                return await self.async_step_schedule()
+        return self.async_show_form(
+            step_id="window",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "days", default=[str(day) for day in values["days"]]
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[str(day) for day in range(7)],
+                            translation_key="weekdays",
+                            multiple=True,
+                        )
+                    ),
+                    vol.Required("start", default=values["start"]): selector.TimeSelector(),
+                    vol.Required("end", default=values["end"]): selector.TimeSelector(),
+                    vol.Required("temperature", default=values["temperature"]): number(
+                        settings.setback_temperature, settings.max_temperature, 0.1
+                    ),
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_finish(self, user_input=None):
+        try:
+            data = validate_config(
+                {**self._schedule_context(), "schedule": self._ensure_schedule()}
+            )
+        except ValueError, TypeError, KeyError:
+            return self.async_show_form(
+                step_id="finish",
+                data_schema=vol.Schema({}),
+                errors={"base": "invalid_configuration"},
+            )
+        return self.async_create_entry(title=self._schedule_entry_title(data), data=data)
+
+
+class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
+    """Create one independently configured room/zone."""
+
+    VERSION = 1
+
+    def __init__(self):
+        self._data = {}
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return SmartHouseHeatingOptionsFlow()
+
+    async def async_step_user(self, user_input=None):
+        if not self._data:
+            self._data = {
+                "latitude": self.hass.config.latitude,
+                "longitude": self.hass.config.longitude,
+                "timezone": self.hass.config.time_zone,
+            }
+        return await self._step("user", "room", user_input)
+
+    async def async_step_prices(self, user_input=None):
+        return await self._step("prices", "schedule", user_input)
+
+    async def async_step_room(self, user_input=None):
+        return await self._step("room", "sources", user_input)
+
+    async def async_step_sources(self, user_input=None):
+        return await self._step("sources", "prices", user_input)
+
+    def _schedule_context(self):
+        return self._data
+
+    def _schedule_entry_title(self, data):
+        return data["name"]
+
+    async def _step(self, section, following, user_input):
+        errors = {}
+        if user_input is not None:
+            self._data.update(user_input)
+            try:
+                if section == "user" and (
+                    not isinstance(self._data.get("name"), str)
+                    or not self._data["name"].strip()
+                    or self._data.get("price_source") not in ("home_assistant", "energyzero")
+                ):
+                    raise ValueError("Invalid name or price source")
+                if section == "prices":
+                    # Source choices are known by this point. Report missing
+                    # price mappings here, where the user can repair them.
+                    self._data = validate_config(self._data)
+                # Validate each form against model constraints as early as possible.
+                Settings.from_mapping(self._data)
+            except ValueError, TypeError, KeyError:
+                errors["base"] = "invalid_configuration"
+            else:
+                return await getattr(self, f"async_step_{following}")()
+        return self.async_show_form(
+            step_id=section, data_schema=schema(section, self._data), errors=errors
+        )
+
+
+class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlowWithReload):
+    """Changing any option reloads in advisory mode."""
+
+    def __init__(self):
+        self._pending = {}
+
+    async def async_step_init(self, user_input=None):
+        return self.async_show_menu(
+            step_id="init", menu_options=["user", "prices", "room", "sources", "schedule"]
+        )
+
+    async def async_step_user(self, user_input=None):
+        return await self._step("user", user_input)
+
+    async def async_step_prices(self, user_input=None):
+        return await self._step("prices", user_input)
+
+    async def async_step_room(self, user_input=None):
+        return await self._step("room", user_input)
+
+    async def async_step_sources(self, user_input=None):
+        return await self._step("sources", user_input)
+
+    def _schedule_context(self):
+        return {**self.config_entry.data, **self.config_entry.options, **self._pending}
+
+    def _schedule_entry_title(self, data):
+        return ""
+
+    async def _step(self, section, user_input):
+        values = {**self.config_entry.data, **self.config_entry.options, **self._pending}
+        errors = {}
+        if user_input is not None:
+            if section == "user":
+                if (
+                    not isinstance(user_input.get("name"), str)
+                    or not user_input["name"].strip()
+                    or user_input.get("price_source") not in ("home_assistant", "energyzero")
+                ):
+                    return self.async_show_form(
+                        step_id=section,
+                        data_schema=schema(section, {**values, **user_input}),
+                        errors={"base": "invalid_configuration"},
+                    )
+                self._pending.update(user_input)
+                return await self.async_step_prices()
+            # Optional empty mappings omitted by the form must be removable.
+            for key in {
+                "room": ["indoor_temperature_entity_id"],
+                "sources": ["heat_pump_entity_id", "boiler_entity_id"],
+                "prices": ["electricity_price_entity_id", "gas_price_entity_id"],
+            }.get(section, []):
+                values.pop(key, None)
+            try:
+                candidate = {**values, **user_input}
+                if section == "sources":
+                    settings = Settings.from_mapping(candidate)
+                    if candidate["price_source"] == "home_assistant" and (
+                        not _is_sensor(candidate.get("electricity_price_entity_id"))
+                        or settings.boiler
+                        and not _is_sensor(candidate.get("gas_price_entity_id"))
+                    ):
+                        # A newly enabled source may need a price mapping.
+                        # Keep its profile while showing the repairable form.
+                        self._pending.update(candidate)
+                        return await self.async_step_prices()
+                values = validate_config(candidate)
+            except ValueError, TypeError, KeyError:
+                errors["base"] = "invalid_configuration"
+            else:
+                return self.async_create_entry(title="", data=values)
+        return self.async_show_form(
+            step_id=section, data_schema=schema(section, values), errors=errors
+        )

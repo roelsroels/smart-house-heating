@@ -1,0 +1,42 @@
+name: HACS and hassfest
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '49 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hassfest:
+    name: hassfest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # The official action wrapper uses a floating image. Pin its validator image instead.
+      - name: Validate the custom integration
+        run: >-
+          docker run --rm
+          -v "${GITHUB_WORKSPACE}:/github/workspace"
+          ghcr.io/home-assistant/hassfest@sha256:82cc3e9cd1a5f12c3fbf075125272d644dc666f98012c0651582003c6c62e259
+
+  hacs:
+    name: HACS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate repository compatibility
+        uses: docker://ghcr.io/hacs/action@sha256:cd00fe11ceb74bd469c8511c32d37020c6bb42542d42d37a75be0878c28912a1
+        env:
+          INPUT_CATEGORY: integration
+          INPUT_GITHUB_TOKEN: ${{ github.token }}
+          INPUT_COMMENT: 'false'

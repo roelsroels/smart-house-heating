@@ -1,0 +1,357 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Zone en prijzen",
+        "description": "Kies een naam voor deze kamer of zone en selecteer de prijsbron. U kunt de installatie afronden zonder verwarmingsapparaten te koppelen. Automatische regeling begint uitgeschakeld.",
+        "data": {
+          "name": "Naam van de zone",
+          "price_source": "Prijsbron"
+        },
+        "data_description": {
+          "name": "Bijvoorbeeld: Woonkamer. Gebruik één zone voor apparaten die dezelfde ruimte verwarmen.",
+          "price_source": "Gebruik bestaande sensoren in Home Assistant of openbare Nederlandse totaalprijzen van EnergyZero. Controleer of de gekozen prijzen bij uw eigen contract passen."
+        }
+      },
+      "prices": {
+        "title": "Prijzen koppelen",
+        "description": "Kies uw prijssensoren en de velden met prijsverwachtingen. Stroomprijzen worden vergeleken in EUR/kWh; gasprijzen in EUR/m³. Gepubliceerde prijzen voor morgen verlengen de planning automatisch. Voeg alleen een correctie toe voor ontbrekende kosten.",
+        "data": {
+          "electricity_price_entity_id": "Sensor voor de stroomprijs",
+          "gas_price_entity_id": "Sensor voor de gasprijs",
+          "electricity_price_attributes": "Namen van prijsverwachtingen (gescheiden door komma’s)",
+          "electricity_start_key": "Veldnaam van de begintijd",
+          "electricity_end_key": "Veldnaam van de eindtijd",
+          "electricity_value_key": "Veldnaam van de prijs",
+          "electricity_interval_minutes": "Prijsinterval als een eindtijd ontbreekt (minuten)",
+          "electricity_price_factor": "Omrekenfactor voor de stroomprijs",
+          "gas_price_factor": "Omrekenfactor voor de gasprijs",
+          "prices_all_in_confirmed": "Ik bevestig dat deze prijzen btw, belastingen en leverancierskosten bevatten",
+          "electricity_surcharge": "Aanvullende stroomprijscorrectie (EUR/kWh)",
+          "gas_surcharge": "Aanvullende gasprijscorrectie (EUR/m³)",
+          "max_data_age_minutes": "Maximale leeftijd van prijs- en weergegevens (minuten)",
+          "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)"
+        },
+        "data_description": {
+          "electricity_price_entity_id": "Kies een bestaande sensor met uw stroomprijs en, indien beschikbaar, gepubliceerde prijsverwachtingen.",
+          "gas_price_entity_id": "Kies uw gasprijssensor wanneer gas-/cv-verwarming is opgenomen. Reken de waarde om naar EUR/m³.",
+          "electricity_price_attributes": "Gebruik de attribuutnamen voor prijsverwachtingen uit uw prijsintegratie, gescheiden door komma’s, bijvoorbeeld today, tomorrow. Laat dit leeg voor alleen de actuele prijs; daarmee ontstaat geen vooruitblik.",
+          "electricity_start_key": "De naam van de begintijd in elk prijsrecord, bijvoorbeeld start. Tijden moeten hun afwijking van UTC bevatten.",
+          "electricity_end_key": "De naam van de eindtijd, bijvoorbeeld end. Als deze ontbreekt of leeg is, wordt het hieronder ingestelde interval gebruikt.",
+          "electricity_value_key": "De naam van de prijs in elk prijsrecord, bijvoorbeeld price.",
+          "electricity_interval_minutes": "Kies de werkelijke duur van één aangeleverd prijsrecord, bijvoorbeeld 15 of 60 minuten. Dit wordt alleen gebruikt als de eindtijd ontbreekt.",
+          "electricity_price_factor": "1 voor EUR/kWh; 0,01 voor cent/kWh; 0,001 voor EUR/MWh. Controleer de eenheid van uw prijssensor.",
+          "gas_price_factor": "1 voor EUR/m³; 0,01 voor cent/m³. Een prijs per kWh vraagt om een omrekening met de energie-inhoud van uw gas.",
+          "prices_all_in_confirmed": "Controleer btw, energiebelastingen, leverancierskosten en eenheden voordat u bevestigt. Groothandelsprijzen inclusief btw zijn op zichzelf geen totaalprijzen.",
+          "electricity_surcharge": "Aanvullende EUR/kWh die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
+          "gas_surcharge": "Aanvullende EUR/m³ die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
+          "max_data_age_minutes": "De automatische optimalisatie pauzeert wanneer prijs- of weergegevens ouder zijn dan deze grens.",
+          "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
+        }
+      },
+      "room": {
+        "title": "Ruimte en veiligheidsgrenzen",
+        "description": "Stel de ruimteschatting, comforttemperatuur en werkgrenzen in. Automatische regeling vereist een actuele binnensensor in °C. Houd uw thermostaat en de vorst- en oververhittingsbeveiliging ingeschakeld.",
+        "data": {
+          "latitude": "Breedtegraad voor de weersverwachting",
+          "longitude": "Lengtegraad voor de weersverwachting",
+          "room_area_m2": "Oppervlakte van de ruimte (m²)",
+          "heat_loss_w_m2": "Warmteverlies bij 20 °C temperatuurverschil (W/m²)",
+          "inside_temperature": "Binnentemperatuur voor advies zonder sensor (°C)",
+          "target_temperature": "Doorlopende comforttemperatuur (°C)",
+          "setback_temperature": "Verlaagde temperatuur en doel voor niet-gekozen bronnen (°C)",
+          "min_temperature": "Onderste veiligheidsgrens voor de binnentemperatuur (°C)",
+          "max_temperature": "Bovenste veiligheidsgrens voor de binnentemperatuur (°C)",
+          "indoor_temperature_entity_id": "Binnentemperatuursensor (vereist voor regeling; °C)",
+          "indoor_max_age_seconds": "Maximale leeftijd van de binnenmeting (seconden)"
+        },
+        "data_description": {
+          "latitude": "Wordt alleen gebruikt om de buitentemperatuurverwachting voor deze locatie op te vragen.",
+          "longitude": "Wordt alleen gebruikt om de buitentemperatuurverwachting voor deze locatie op te vragen.",
+          "room_area_m2": "Websitevoorbeeld: 60 m². Vul het vloeroppervlak in dat de bronnen in deze zone verwarmen.",
+          "heat_loss_w_m2": "Websitevoorbeeld: 50 W/m² bij 20 °C verschil tussen binnen en buiten. Gebruik een gebouwberekening of schatting van uw installateur.",
+          "inside_temperature": "Wordt gebruikt voor advies als geen binnensensor is gekozen. Met deze vaste schatting kan automatische regeling niet worden ingeschakeld.",
+          "target_temperature": "Comforttemperatuur als er geen planningsperioden zijn. Kies een waarde die uw thermostaat ondersteunt.",
+          "setback_temperature": "Wordt gebruikt buiten comfortperioden en voor een bron die niet is gekozen. Houd deze tussen de ondergrens en de comforttemperatuur.",
+          "min_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur onder deze grens daalt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Dit is geen zelfstandige vorstbeveiliging.",
+          "max_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur deze grens bereikt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Bestaande hardwarebeveiliging blijft nodig.",
+          "indoor_temperature_entity_id": "Kies de temperatuursensor voor deze zone. Automatische regeling vereist metingen in °C.",
+          "indoor_max_age_seconds": "De automatische optimalisatie pauzeert als deze sensor binnen deze tijd geen nieuwe meting heeft gemeld."
+        }
+      },
+      "sources": {
+        "title": "Verwarmingsbronnen",
+        "description": "De ingevulde waarden zijn voorbeelden uit de website. Controleer uw apparaathandleiding of vraag uw installateur voordat u automatische regeling inschakelt. Kies bestaande thermostaten; apparaten moeten al in verwarmingsstand staan en °C melden. Handmatige wijzigingen pauzeren de regeling.",
+        "data": {
+          "heat_pump_enabled": "Warmtepomp (airco) opnemen",
+          "heat_pump_name": "Naam van de warmtepomp (airco)",
+          "heat_pump_entity_id": "Warmtepomp-/aircothermostaat (optioneel voor advies)",
+          "heat_pump_capacity_kw": "Thermisch vermogen van de warmtepomp (kW)",
+          "cop_correction": "Correctie op de COP-curve (%)",
+          "boiler_enabled": "Gas-/cv-verwarming opnemen",
+          "boiler_name": "Naam van de gas-/cv-verwarming",
+          "boiler_entity_id": "Thermostaat voor gas-/cv-verwarming (optioneel voor advies)",
+          "boiler_efficiency": "Rendement van de gas-/cv-verwarming (fractie)",
+          "gas_energy_kwh_m3": "Energie-inhoud van gas (kWh/m³)",
+          "min_dwell_seconds": "Minimale tijd tussen bronwisselingen (seconden)",
+          "heat_pump_model": "Merk en model van de warmtepomp (airco)",
+          "boiler_model": "Merk en model van de gas-/cv-verwarming"
+        },
+        "data_description": {
+          "heat_pump_enabled": "Neem de warmtepomp (airco) op in de prijsvergelijking en planning.",
+          "heat_pump_name": "Een herkenbare naam, bijvoorbeeld Warmtepomp (airco).",
+          "heat_pump_entity_id": "Kies de bestaande warmtepomp-/aircothermostaat. Laat leeg voor alleen advies. De regeling past alleen de doeltemperatuur aan en wijzigt nooit de bedrijfsstand.",
+          "heat_pump_capacity_kw": "Websitevoorbeeld: 4,5 kW geleverde warmte, niet het elektrisch ingangsvermogen. Controleer het verwarmingsvermogen in de handleiding of bij uw installateur.",
+          "cop_correction": "100% gebruikt de voorbeeldcurve van de website; 90% verlaagt de COP-schatting met 10%. Controleer met apparaatdocumentatie of gemeten prestaties.",
+          "boiler_enabled": "Neem gas-/cv-verwarming op in de prijsvergelijking en planning.",
+          "boiler_name": "Een herkenbare naam, bijvoorbeeld Gas-/cv-verwarming.",
+          "boiler_entity_id": "Kies de bestaande thermostaat voor gas-/cv-verwarming. Laat leeg voor alleen advies. Koppel elk apparaat aan één bron en één zone.",
+          "boiler_efficiency": "Fractie: 0,90 = 90%. Dit is het websitevoorbeeld; controleer documentatie of installateursgegevens op dezelfde energiebasis als de gasinhoud.",
+          "gas_energy_kwh_m3": "Websitevoorbeeld: 9,77 kWh per m³ gas. Controleer de energie-inhoud en eenheden in uw brandstof-/contractgegevens.",
+          "min_dwell_seconds": "Minimale wachttijd voordat een andere actieve bron wordt gekozen. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
+          "heat_pump_model": "Websitevoorbeeld: Mitsubishi SCM40ZS-W. Controleer het typeplaatje of de handleiding; dit voorbeeld is geen bevestiging van uw apparaat of specificaties.",
+          "boiler_model": "Websitevoorbeeld: Intergas 28/24A. Controleer het typeplaatje of de handleiding; dit voorbeeld is geen bevestiging van uw apparaat of specificaties."
+        }
+      },
+      "schedule": {
+        "title": "Wekelijks comfortschema",
+        "description": "Voeg de tijden toe waarop deze zone comfortabel moet zijn. Buiten die perioden geldt de verlaagde temperatuur. Zonder perioden geldt doorlopend comfort. Nachtelijke perioden beginnen op de gekozen dag.\n\n{windows}\n\nNa opslaan blijft de automatische regeling uitgeschakeld.",
+        "menu_options": {
+          "add_window": "Comfortperiode toevoegen",
+          "edit_window": "Comfortperiode wijzigen",
+          "remove_window": "Comfortperiode verwijderen",
+          "finish": "Schema opslaan"
+        }
+      },
+      "window": {
+        "title": "Comfortperiode",
+        "description": "Kies de dagen, begin- en eindtijd en temperatuur. Perioden mogen over middernacht lopen, maar mogen elkaar niet overlappen. Kies een temperatuur die uw thermostaat ondersteunt en die binnen de zonegrenzen valt.",
+        "data": {
+          "days": "Dagen",
+          "start": "Begintijd",
+          "end": "Eindtijd",
+          "temperature": "Comforttemperatuur (°C)"
+        },
+        "data_description": {
+          "days": "Kies bij een periode over middernacht de dag waarop deze begint.",
+          "start": "Lokale begintijd in de tijdzone van Home Assistant.",
+          "end": "Lokale eindtijd. Een vroegere tijd loopt door op de volgende dag.",
+          "temperature": "Kies een waarde tussen de verlaagde temperatuur en de bovenste veiligheidsgrens die past bij de temperatuurstappen van de thermostaat."
+        }
+      },
+      "edit_window": {
+        "title": "Comfortperiode wijzigen",
+        "description": "Kies de periode die u wilt wijzigen.",
+        "data": {
+          "window": "Comfortperiode"
+        }
+      },
+      "remove_window": {
+        "title": "Comfortperiode verwijderen",
+        "description": "Kies de periode die u wilt verwijderen. Na het verwijderen van de laatste periode geldt weer doorlopend comfort.",
+        "data": {
+          "window": "Comfortperiode"
+        }
+      },
+      "finish": {
+        "title": "Configuratie controleren",
+        "description": "Het schema kon niet worden opgeslagen. Controleer de zone-instellingen en comfortperioden voordat u opnieuw opslaat."
+      }
+    },
+    "error": {
+      "invalid_configuration": "Controleer de gekozen prijssensoren, totaalprijsbevestiging en eenheden. Vereist zijn minimum ≤ verlaagd ≤ comfort ≤ maximum, unieke thermostaatkoppelingen en geldige comfortperioden zonder overlap."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Smart house heating instellen",
+        "menu_options": {
+          "user": "Zone en prijzen",
+          "prices": "Prijzen koppelen",
+          "room": "Ruimte en veiligheidsgrenzen",
+          "sources": "Verwarmingsbronnen",
+          "schedule": "Wekelijks comfortschema"
+        }
+      },
+      "user": {
+        "title": "Zone en prijzen",
+        "description": "Kies een naam voor deze kamer of zone en selecteer de prijsbron. U kunt de installatie afronden zonder verwarmingsapparaten te koppelen. Automatische regeling begint uitgeschakeld.",
+        "data": {
+          "name": "Naam van de zone",
+          "price_source": "Prijsbron"
+        },
+        "data_description": {
+          "name": "Bijvoorbeeld: Woonkamer. Gebruik één zone voor apparaten die dezelfde ruimte verwarmen.",
+          "price_source": "Gebruik bestaande sensoren in Home Assistant of openbare Nederlandse totaalprijzen van EnergyZero. Controleer of de gekozen prijzen bij uw eigen contract passen."
+        }
+      },
+      "prices": {
+        "title": "Prijzen koppelen",
+        "description": "Kies uw prijssensoren en de velden met prijsverwachtingen. Stroomprijzen worden vergeleken in EUR/kWh; gasprijzen in EUR/m³. Gepubliceerde prijzen voor morgen verlengen de planning automatisch. Voeg alleen een correctie toe voor ontbrekende kosten.",
+        "data": {
+          "electricity_price_entity_id": "Sensor voor de stroomprijs",
+          "gas_price_entity_id": "Sensor voor de gasprijs",
+          "electricity_price_attributes": "Namen van prijsverwachtingen (gescheiden door komma’s)",
+          "electricity_start_key": "Veldnaam van de begintijd",
+          "electricity_end_key": "Veldnaam van de eindtijd",
+          "electricity_value_key": "Veldnaam van de prijs",
+          "electricity_interval_minutes": "Prijsinterval als een eindtijd ontbreekt (minuten)",
+          "electricity_price_factor": "Omrekenfactor voor de stroomprijs",
+          "gas_price_factor": "Omrekenfactor voor de gasprijs",
+          "prices_all_in_confirmed": "Ik bevestig dat deze prijzen btw, belastingen en leverancierskosten bevatten",
+          "electricity_surcharge": "Aanvullende stroomprijscorrectie (EUR/kWh)",
+          "gas_surcharge": "Aanvullende gasprijscorrectie (EUR/m³)",
+          "max_data_age_minutes": "Maximale leeftijd van prijs- en weergegevens (minuten)",
+          "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)"
+        },
+        "data_description": {
+          "electricity_price_entity_id": "Kies een bestaande sensor met uw stroomprijs en, indien beschikbaar, gepubliceerde prijsverwachtingen.",
+          "gas_price_entity_id": "Kies uw gasprijssensor wanneer gas-/cv-verwarming is opgenomen. Reken de waarde om naar EUR/m³.",
+          "electricity_price_attributes": "Gebruik de attribuutnamen voor prijsverwachtingen uit uw prijsintegratie, gescheiden door komma’s, bijvoorbeeld today, tomorrow. Laat dit leeg voor alleen de actuele prijs; daarmee ontstaat geen vooruitblik.",
+          "electricity_start_key": "De naam van de begintijd in elk prijsrecord, bijvoorbeeld start. Tijden moeten hun afwijking van UTC bevatten.",
+          "electricity_end_key": "De naam van de eindtijd, bijvoorbeeld end. Als deze ontbreekt of leeg is, wordt het hieronder ingestelde interval gebruikt.",
+          "electricity_value_key": "De naam van de prijs in elk prijsrecord, bijvoorbeeld price.",
+          "electricity_interval_minutes": "Kies de werkelijke duur van één aangeleverd prijsrecord, bijvoorbeeld 15 of 60 minuten. Dit wordt alleen gebruikt als de eindtijd ontbreekt.",
+          "electricity_price_factor": "1 voor EUR/kWh; 0,01 voor cent/kWh; 0,001 voor EUR/MWh. Controleer de eenheid van uw prijssensor.",
+          "gas_price_factor": "1 voor EUR/m³; 0,01 voor cent/m³. Een prijs per kWh vraagt om een omrekening met de energie-inhoud van uw gas.",
+          "prices_all_in_confirmed": "Controleer btw, energiebelastingen, leverancierskosten en eenheden voordat u bevestigt. Groothandelsprijzen inclusief btw zijn op zichzelf geen totaalprijzen.",
+          "electricity_surcharge": "Aanvullende EUR/kWh die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
+          "gas_surcharge": "Aanvullende EUR/m³ die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
+          "max_data_age_minutes": "De automatische optimalisatie pauzeert wanneer prijs- of weergegevens ouder zijn dan deze grens.",
+          "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
+        }
+      },
+      "room": {
+        "title": "Ruimte en veiligheidsgrenzen",
+        "description": "Stel de ruimteschatting, comforttemperatuur en werkgrenzen in. Automatische regeling vereist een actuele binnensensor in °C. Houd uw thermostaat en de vorst- en oververhittingsbeveiliging ingeschakeld.",
+        "data": {
+          "latitude": "Breedtegraad voor de weersverwachting",
+          "longitude": "Lengtegraad voor de weersverwachting",
+          "room_area_m2": "Oppervlakte van de ruimte (m²)",
+          "heat_loss_w_m2": "Warmteverlies bij 20 °C temperatuurverschil (W/m²)",
+          "inside_temperature": "Binnentemperatuur voor advies zonder sensor (°C)",
+          "target_temperature": "Doorlopende comforttemperatuur (°C)",
+          "setback_temperature": "Verlaagde temperatuur en doel voor niet-gekozen bronnen (°C)",
+          "min_temperature": "Onderste veiligheidsgrens voor de binnentemperatuur (°C)",
+          "max_temperature": "Bovenste veiligheidsgrens voor de binnentemperatuur (°C)",
+          "indoor_temperature_entity_id": "Binnentemperatuursensor (vereist voor regeling; °C)",
+          "indoor_max_age_seconds": "Maximale leeftijd van de binnenmeting (seconden)"
+        },
+        "data_description": {
+          "latitude": "Wordt alleen gebruikt om de buitentemperatuurverwachting voor deze locatie op te vragen.",
+          "longitude": "Wordt alleen gebruikt om de buitentemperatuurverwachting voor deze locatie op te vragen.",
+          "room_area_m2": "Websitevoorbeeld: 60 m². Vul het vloeroppervlak in dat de bronnen in deze zone verwarmen.",
+          "heat_loss_w_m2": "Websitevoorbeeld: 50 W/m² bij 20 °C verschil tussen binnen en buiten. Gebruik een gebouwberekening of schatting van uw installateur.",
+          "inside_temperature": "Wordt gebruikt voor advies als geen binnensensor is gekozen. Met deze vaste schatting kan automatische regeling niet worden ingeschakeld.",
+          "target_temperature": "Comforttemperatuur als er geen planningsperioden zijn. Kies een waarde die uw thermostaat ondersteunt.",
+          "setback_temperature": "Wordt gebruikt buiten comfortperioden en voor een bron die niet is gekozen. Houd deze tussen de ondergrens en de comforttemperatuur.",
+          "min_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur onder deze grens daalt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Dit is geen zelfstandige vorstbeveiliging.",
+          "max_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur deze grens bereikt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Bestaande hardwarebeveiliging blijft nodig.",
+          "indoor_temperature_entity_id": "Kies de temperatuursensor voor deze zone. Automatische regeling vereist metingen in °C.",
+          "indoor_max_age_seconds": "De automatische optimalisatie pauzeert als deze sensor binnen deze tijd geen nieuwe meting heeft gemeld."
+        }
+      },
+      "sources": {
+        "title": "Verwarmingsbronnen",
+        "description": "De ingevulde waarden zijn voorbeelden uit de website. Controleer uw apparaathandleiding of vraag uw installateur voordat u automatische regeling inschakelt. Kies bestaande thermostaten; apparaten moeten al in verwarmingsstand staan en °C melden. Handmatige wijzigingen pauzeren de regeling.",
+        "data": {
+          "heat_pump_enabled": "Warmtepomp (airco) opnemen",
+          "heat_pump_name": "Naam van de warmtepomp (airco)",
+          "heat_pump_entity_id": "Warmtepomp-/aircothermostaat (optioneel voor advies)",
+          "heat_pump_capacity_kw": "Thermisch vermogen van de warmtepomp (kW)",
+          "cop_correction": "Correctie op de COP-curve (%)",
+          "boiler_enabled": "Gas-/cv-verwarming opnemen",
+          "boiler_name": "Naam van de gas-/cv-verwarming",
+          "boiler_entity_id": "Thermostaat voor gas-/cv-verwarming (optioneel voor advies)",
+          "boiler_efficiency": "Rendement van de gas-/cv-verwarming (fractie)",
+          "gas_energy_kwh_m3": "Energie-inhoud van gas (kWh/m³)",
+          "min_dwell_seconds": "Minimale tijd tussen bronwisselingen (seconden)",
+          "heat_pump_model": "Merk en model van de warmtepomp (airco)",
+          "boiler_model": "Merk en model van de gas-/cv-verwarming"
+        },
+        "data_description": {
+          "heat_pump_enabled": "Neem de warmtepomp (airco) op in de prijsvergelijking en planning.",
+          "heat_pump_name": "Een herkenbare naam, bijvoorbeeld Warmtepomp (airco).",
+          "heat_pump_entity_id": "Kies de bestaande warmtepomp-/aircothermostaat. Laat leeg voor alleen advies. De regeling past alleen de doeltemperatuur aan en wijzigt nooit de bedrijfsstand.",
+          "heat_pump_capacity_kw": "Websitevoorbeeld: 4,5 kW geleverde warmte, niet het elektrisch ingangsvermogen. Controleer het verwarmingsvermogen in de handleiding of bij uw installateur.",
+          "cop_correction": "100% gebruikt de voorbeeldcurve van de website; 90% verlaagt de COP-schatting met 10%. Controleer met apparaatdocumentatie of gemeten prestaties.",
+          "boiler_enabled": "Neem gas-/cv-verwarming op in de prijsvergelijking en planning.",
+          "boiler_name": "Een herkenbare naam, bijvoorbeeld Gas-/cv-verwarming.",
+          "boiler_entity_id": "Kies de bestaande thermostaat voor gas-/cv-verwarming. Laat leeg voor alleen advies. Koppel elk apparaat aan één bron en één zone.",
+          "boiler_efficiency": "Fractie: 0,90 = 90%. Dit is het websitevoorbeeld; controleer documentatie of installateursgegevens op dezelfde energiebasis als de gasinhoud.",
+          "gas_energy_kwh_m3": "Websitevoorbeeld: 9,77 kWh per m³ gas. Controleer de energie-inhoud en eenheden in uw brandstof-/contractgegevens.",
+          "min_dwell_seconds": "Minimale wachttijd voordat een andere actieve bron wordt gekozen. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
+          "heat_pump_model": "Websitevoorbeeld: Mitsubishi SCM40ZS-W. Controleer het typeplaatje of de handleiding; dit voorbeeld is geen bevestiging van uw apparaat of specificaties.",
+          "boiler_model": "Websitevoorbeeld: Intergas 28/24A. Controleer het typeplaatje of de handleiding; dit voorbeeld is geen bevestiging van uw apparaat of specificaties."
+        }
+      },
+      "schedule": {
+        "title": "Wekelijks comfortschema",
+        "description": "Voeg de tijden toe waarop deze zone comfortabel moet zijn. Buiten die perioden geldt de verlaagde temperatuur. Zonder perioden geldt doorlopend comfort. Nachtelijke perioden beginnen op de gekozen dag.\n\n{windows}\n\nNa opslaan blijft de automatische regeling uitgeschakeld.",
+        "menu_options": {
+          "add_window": "Comfortperiode toevoegen",
+          "edit_window": "Comfortperiode wijzigen",
+          "remove_window": "Comfortperiode verwijderen",
+          "finish": "Schema opslaan"
+        }
+      },
+      "window": {
+        "title": "Comfortperiode",
+        "description": "Kies de dagen, begin- en eindtijd en temperatuur. Perioden mogen over middernacht lopen, maar mogen elkaar niet overlappen. Kies een temperatuur die uw thermostaat ondersteunt en die binnen de zonegrenzen valt.",
+        "data": {
+          "days": "Dagen",
+          "start": "Begintijd",
+          "end": "Eindtijd",
+          "temperature": "Comforttemperatuur (°C)"
+        },
+        "data_description": {
+          "days": "Kies bij een periode over middernacht de dag waarop deze begint.",
+          "start": "Lokale begintijd in de tijdzone van Home Assistant.",
+          "end": "Lokale eindtijd. Een vroegere tijd loopt door op de volgende dag.",
+          "temperature": "Kies een waarde tussen de verlaagde temperatuur en de bovenste veiligheidsgrens die past bij de temperatuurstappen van de thermostaat."
+        }
+      },
+      "edit_window": {
+        "title": "Comfortperiode wijzigen",
+        "description": "Kies de periode die u wilt wijzigen.",
+        "data": {
+          "window": "Comfortperiode"
+        }
+      },
+      "remove_window": {
+        "title": "Comfortperiode verwijderen",
+        "description": "Kies de periode die u wilt verwijderen. Na het verwijderen van de laatste periode geldt weer doorlopend comfort.",
+        "data": {
+          "window": "Comfortperiode"
+        }
+      },
+      "finish": {
+        "title": "Configuratie controleren",
+        "description": "Het schema kon niet worden opgeslagen. Controleer de zone-instellingen en comfortperioden voordat u opnieuw opslaat."
+      }
+    },
+    "error": {
+      "invalid_configuration": "Controleer de gekozen prijssensoren, totaalprijsbevestiging en eenheden. Vereist zijn minimum ≤ verlaagd ≤ comfort ≤ maximum, unieke thermostaatkoppelingen en geldige comfortperioden zonder overlap."
+    }
+  },
+  "selector": {
+    "price_source": {
+      "options": {
+        "home_assistant": "Bestaande prijssensoren in Home Assistant",
+        "energyzero": "Openbare Nederlandse prijzen van EnergyZero"
+      }
+    },
+    "weekdays": {
+      "options": {
+        "0": "Maandag",
+        "1": "Dinsdag",
+        "2": "Woensdag",
+        "3": "Donderdag",
+        "4": "Vrijdag",
+        "5": "Zaterdag",
+        "6": "Zondag"
+      }
+    }
+  }
+}
