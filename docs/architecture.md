@@ -45,15 +45,20 @@ The original browser calculator may keep manual/cached values and can use a prev
 | `coordinator.py` | Home Assistant entity reads, cloud polling, independent safety supervision, storage and set-temperature adapter |
 | `config_flow.py` | Grouped UI setup and reloading options, including add/edit/remove weekly schedule forms; setup never arms control |
 | `sensor.py`, `switch.py` | Advisory/status entities and explicit non-restored control switch |
+| `dashboard.py` | Whitelisted current inputs, metric provenance and explained forecast changes for the card |
+| `frontend_registration.py` | One bundled, versioned module registered through Home Assistant's frontend API |
+| `frontend/smart-house-heating-card.js` | Website-style planning card, Advanced metrics tab and visual card editor |
 
 Planner and controller tests run without real provider or device calls. Integration tests exercise actual supported Home Assistant interfaces with simulated states and services. CI also runs lint, static security analysis, dependency audit and packaging validation. A passing test run is evidence for the tested behavior, not a certification of a specific home installation.
 
-## Implemented UI and proposed dashboard
+## Configuration and dashboard
 
-The implemented UI is Home Assistant's native configuration flow and Configure options, including all price mappings, source profiles, constraints and schedule editing. The integration also supplies native sensors and a session-only control switch. Users assemble a dashboard with Home Assistant's own card editor; no custom dashboard or frontend plan card is installed by this MVP.
+Home Assistant's native configuration flow and Configure options contain all price mappings, source profiles, constraints and schedule editing. The separate bundled dashboard card reads the Forward plan sensor. Its default Planning tab follows the website's next-switch banner, hourly source timeline and upcoming-switch list; its Advanced metrics tab shows current values and whether they are reported, configured, estimated or calculated.
 
-A proposed visual timeline/dashboard is a design preview until its frontend is implemented. It must not be presented as an existing integration screen. The current Forward plan sensor's interval and source-change attributes provide data that a future visual card can render.
+The integration registers one exact public static JavaScript file and uses Home Assistant's supported `frontend.add_extra_js_url` API to load the versioned module. It does not expose the integration's directory, edit Lovelace resource storage or modify dashboard contents. Each card is added and configured through the dashboard UI. The module has no external JavaScript dependencies. Setup is shared across zones and survives entry reloads; after an integration update, restart Home Assistant and refresh the browser to replace the loaded custom element.
+
+The card does not optimize or directly command a thermostat. An explicitly enabled optional control button calls only the matching integration control switch. Backend ownership, manual override and freshness safeguards remain authoritative. Forecast switch times describe the cost plan rather than guaranteed device commands. The card validates coverage and expiry before displaying a current plan.
 
 ## Follow-up scope
 
-Real-device adapters beyond compatible climate entities, rich visual plan cards, gas forecast entity formats, multiple sources of the same kind, calibrated thermal storage, preheating, automatic source discovery and default-catalog submission are separate future work. They must preserve explicit ownership, bounded inputs and independent equipment protection.
+Real-device adapters beyond compatible climate entities, gas forecast entity formats, multiple sources of the same kind, calibrated thermal storage, preheating, automatic source discovery and default-catalog submission are separate future work. They must preserve explicit ownership, bounded inputs and independent equipment protection.
