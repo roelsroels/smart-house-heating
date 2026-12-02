@@ -29,8 +29,10 @@ async def environment(tmp_path):
         }
         for i in range(24)
     ]
-    hass.states.async_set("sensor.electricity", "0.20", {"prices": prices})
-    hass.states.async_set("sensor.gas", "1.20")
+    hass.states.async_set(
+        "sensor.electricity", "0.20", {"prices": prices, "unit_of_measurement": "EUR/kWh"}
+    )
+    hass.states.async_set("sensor.gas", "1.20", {"unit_of_measurement": "EUR/m³"})
     hass.states.async_set("sensor.room", "19", {"unit_of_measurement": "°C"})
     for entity_id, target in (("climate.hp", 19), ("climate.boiler", 18)):
         hass.states.async_set(
@@ -39,6 +41,7 @@ async def environment(tmp_path):
             {
                 "temperature": target,
                 "min_temp": 5,
+                "target_temp_step": 0.5,
                 "max_temp": 35,
                 "temperature_unit": "°C",
                 "supported_features": ClimateEntityFeature.TARGET_TEMPERATURE,
@@ -155,12 +158,23 @@ async def test_stale_weather_releases_control_without_network(environment):
 
 
 async def test_current_only_sensor_does_not_invent_tomorrow(environment):
-    _, coordinator, _, _, now = environment
+    hass, coordinator, _, _, now = environment
+    start = now.replace(minute=0, second=0, microsecond=0)
+    state = hass.states.get("sensor.electricity")
+    hass.states.async_set(
+        state.entity_id,
+        state.state,
+        {
+            **state.attributes,
+            "valid_from": start.isoformat(),
+            "valid_to": (start + timedelta(hours=1)).isoformat(),
+        },
+    )
     coordinator.options["electricity_price_attributes"] = ""
     await coordinator.async_tick(now)
     assert len(coordinator.plan.slots) == 1
-    with pytest.raises(ValueError, match="this hour"):
-        coordinator._local_forecast(now + timedelta(hours=1), coordinator.forecast.weather, now)
+    await coordinator.async_tick(now + timedelta(hours=1))
+    assert not coordinator.plan.slots
 
 
 async def test_missing_mapping_or_indoor_sensor_never_controls(environment):
@@ -281,4 +295,90 @@ async def test_future_gas_report_is_rejected_and_never_controls(environment):
     await coordinator.async_arm()
     assert not coordinator.controller.armed
     assert not coordinator.plan.slots
+    assert not commands
+
+
+async def test_live_readiness_and_enable_refuse_all_reported_blockers_without_writes(environment):
+    hass, coordinator, commands, store, now = environment
+    airco = hass.states.get("climate.hp")
+    hass.states.async_set(airco.entity_id, "heat", {**airco.attributes, "min_temp": 18})
+    nest = hass.states.get("climate.boiler")
+    hass.states.async_set(nest.entity_id, "off", nest.attributes)
+    hass.states.get("sensor.room").last_reported = now - timedelta(seconds=301)
+    await coordinator.async_tick(now)
+    assert coordinator.plan.slots  # Advice still works; control is a separate decision.
+    report = coordinator.readiness(now)
+    assert not report["ready"] and len(report["issues"]) >= 3
+    assert HeatingSensor(coordinator, "control_readiness").native_value == "blocked"
+    assert not HeatingSensor(coordinator, "plan_hours").extra_state_attributes["control"][
+        "readiness"
+    ]["ready"]
+    await coordinator.async_arm()
+    assert not coordinator.controller.armed
+    assert commands == []
+    store.async_save.assert_not_awaited()
+
+
+async def test_enable_checks_future_schedule_step_before_claiming_setpoints(environment):
+    _, coordinator, commands, store, _ = environment
+    from custom_components.smart_house_heating.models import ScheduleWindow
+
+    coordinator.settings = replace(
+        coordinator.settings, schedule=(ScheduleWindow((6,), "08:00", "22:00", 21.3),)
+    )
+    await coordinator.async_arm()
+    assert coordinator.controller.reason == "entity_temperature_step"
+    assert not coordinator.controller.armed and not commands
+    store.async_save.assert_not_awaited()
+
+
+async def test_republished_old_source_price_cannot_arm_control(environment):
+    hass, coordinator, commands, _, now = environment
+    state = hass.states.get("sensor.electricity")
+    hass.states.async_set(
+        state.entity_id,
+        state.state,
+        {**state.attributes, "fetched_at": (now - timedelta(hours=2)).isoformat()},
+    )
+    await coordinator.async_tick(now)
+    assert coordinator.plan.status == "stale_prices" and not coordinator.plan.slots
+    assert not coordinator.readiness(now)["ready"]
+    await coordinator.async_arm()
+    assert not coordinator.controller.armed and not commands
+
+
+async def test_explicit_quarter_tariff_never_becomes_an_hourly_runtime_plan(environment):
+    hass, coordinator, commands, _, now = environment
+    start = now.replace(minute=0, second=0, microsecond=0)
+    state = hass.states.get("sensor.electricity")
+    hass.states.async_set(
+        state.entity_id,
+        state.state,
+        {
+            **state.attributes,
+            "valid_from": start.isoformat(),
+            "valid_to": (start + timedelta(minutes=15)).isoformat(),
+        },
+    )
+    coordinator.options["electricity_price_attributes"] = ""
+    await coordinator.async_tick(now)
+    assert not coordinator.plan.slots
+    await coordinator.async_arm()
+    assert not coordinator.controller.armed and not commands
+
+
+async def test_far_future_fetch_timestamp_fails_closed_without_dashboard_overflow(environment):
+    hass, coordinator, commands, _, now = environment
+    state = hass.states.get("sensor.electricity")
+    hass.states.async_set(
+        state.entity_id,
+        state.state,
+        {**state.attributes, "fetched_at": "9999-12-31T23:59:59+00:00"},
+    )
+    await coordinator.async_tick(now)
+    sensor = HeatingSensor(coordinator, "plan_hours")
+    assert sensor.native_value == 0
+    assert not sensor.extra_state_attributes["control"]["readiness"]["ready"]
+    assert not sensor.extra_state_attributes["input_validation"]["ok"]
+    await coordinator.async_arm()
     assert not commands

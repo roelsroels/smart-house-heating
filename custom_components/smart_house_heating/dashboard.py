@@ -14,6 +14,7 @@ from typing import Any
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .input_validation import mapping_report
 from .planner import PlanSlot
 
 
@@ -331,6 +332,8 @@ def build_dashboard_attributes(coordinator, *, now: datetime | None = None) -> d
         "assumptions",
     )
 
+    validation = mapping_report(coordinator.hass, options, now, suggestions=False)
+    readiness = coordinator.readiness(now)
     moments = switch_moments(slots)
     controller = coordinator.controller
     return serializable(
@@ -360,9 +363,11 @@ def build_dashboard_attributes(coordinator, *, now: datetime | None = None) -> d
                 "weather": _known_timestamp(forecast.weather_fetched_at),
             },
             "advanced_metrics": metrics,
+            "input_validation": validation,
             "control": {
                 "entity_id": _linked_entity(coordinator, "switch", "automatic_control"),
                 "status_entity_id": _linked_entity(coordinator, "sensor", "control_status"),
+                "readiness": readiness,
                 "armed": controller.armed,
                 "status": controller.reason,
                 "recovery_pending": controller.recovery_pending,

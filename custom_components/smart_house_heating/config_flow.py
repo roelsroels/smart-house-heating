@@ -3,6 +3,7 @@
 import math
 import re
 from copy import deepcopy
+from datetime import UTC, datetime
 from typing import Any
 
 import probatio as vol
@@ -11,7 +12,9 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN
+from .input_validation import mapping_report
 from .models import ScheduleWindow, Settings, finite_number
+from .readiness import control_readiness, schedule_summary
 
 
 def number(low: float, high: float, step: float = 0.1):
@@ -58,6 +61,8 @@ def validate_config(data: dict[str, Any]) -> dict[str, Any]:
         "electricity_start_key",
         "electricity_end_key",
         "electricity_value_key",
+        "electricity_fetched_at_attribute",
+        "gas_fetched_at_attribute",
     ):
         value = normalized[key]
         if not isinstance(value, str) or (
@@ -130,6 +135,8 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
                 "electricity_start_key",
                 "electricity_end_key",
                 "electricity_value_key",
+                "electricity_fetched_at_attribute",
+                "gas_fetched_at_attribute",
             ):
                 add(key, str)
             add("electricity_interval_minutes", number(15, 60, 15))
@@ -175,7 +182,131 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
-class ScheduleFlowMixin:
+class MappingReadinessFlowMixin:
+    """Display live, read-only checks before saving, without selecting suggestions."""
+
+    async def async_step_test_mapping(self, user_input=None):
+        data = getattr(self, "_review_data", None) or validate_config(self._schedule_context())
+        now = datetime.now(UTC)
+        report = mapping_report(self.hass, data, now)
+        if user_input is not None:
+            action = user_input.get("action")
+            if action == "edit_prices":
+                self._pending_update(data)
+                return await self.async_step_prices()
+            if action == "continue" and report["ok"]:
+                self._review_data = data
+                if getattr(self, "_mapping_next", "readiness") == "schedule":
+                    return await self.async_step_schedule()
+                return await self.async_step_control_readiness()
+            if action == "back" and getattr(self, "_read_only_check", False):
+                self._review_data = None
+                self._read_only_check = False
+                return await self.async_step_init()
+        lines = []
+        if "entity_id" in report:
+            lines += [
+                f"Entity: {report['entity_id']}",
+                f"Value: {report.get('value')} · unit: {report.get('unit')}",
+                f"HA report: {report.get('last_reported', 'unknown')}",
+                f"Data fetched: {report.get('fetched_at', 'unknown')} · basis: {report.get('freshness_basis', 'unknown')}",
+                f"Data age: {report.get('age_seconds', 'unknown')} seconds · HA report age: {report.get('report_age_seconds', 'unknown')} seconds",
+                f"Forecast fields: {', '.join(report.get('fields', [])) or 'none'}",
+                f"Usable contiguous hours: {report['coverage']['hours']} · {report['coverage']['status']}",
+            ]
+        if "gas" in report:
+            gas = report["gas"]
+            lines.append(
+                f"Gas: {gas['value']} {gas['unit']} · fetched {gas['fetched_at']} · HA report {gas['last_reported']} · age {gas['age_seconds']:.0f} seconds · basis {gas['freshness_basis']}"
+            )
+        lines += report["issues"] + report["warnings"]
+        for candidate in report.get("suggestions", []):
+            lines.append(
+                f"Parsed suggestion (not selected): {candidate['entity_id']} · {candidate['coverage_hours']} usable hours; attributes {candidate['attributes']}; fields {candidate['start_key']}/{candidate['end_key']}/{candidate['value_key']}. Edit the mapping to choose it."
+            )
+        actions = ["retry", "edit_prices"]
+        if report["ok"]:
+            actions.append("continue")
+        if getattr(self, "_read_only_check", False):
+            actions.append("back")
+        return self.async_show_form(
+            step_id="test_mapping",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "action", default="continue" if report["ok"] else "edit_prices"
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=actions, translation_key="mapping_action"
+                        )
+                    )
+                }
+            ),
+            description_placeholders={"results": "\n\n".join(lines)},
+            errors={},
+        )
+
+    def _pending_update(self, data):
+        if hasattr(self, "_data"):
+            self._data.update(data)
+        else:
+            self._pending.update(data)
+
+    async def async_step_control_readiness(self, user_input=None):
+        data = getattr(self, "_review_data", None) or validate_config(self._schedule_context())
+        now = datetime.now(UTC)
+        report = mapping_report(self.hass, data, now)
+        ready = control_readiness(
+            self.hass,
+            data,
+            now=now,
+            prices_fresh=report["ok"] and report.get("coverage", {}).get("hours", 0) > 0,
+        )
+        if getattr(self, "_read_only_check", False):
+            runtime = getattr(self.config_entry, "runtime_data", None)
+            if runtime is not None:
+                ready = runtime.readiness(now)
+        if user_input is not None:
+            if user_input.get("action") == "test_mapping":
+                return await self.async_step_test_mapping()
+            if getattr(self, "_read_only_check", False):
+                self._read_only_check = False
+                self._review_data = None
+                return await self.async_step_init()
+            if report["ok"] and (ready["ready"] or user_input.get("save_advisory") is True):
+                return self.async_create_entry(title=self._schedule_entry_title(data), data=data)
+        results = [
+            "Local controls are ready. Fresh price/weather coverage will be checked again before enabling control."
+            if ready["ready"]
+            else "Control blocked; advisory mode remains available."
+        ]
+        results += [problem["message"] for problem in ready["issues"]]
+        results += ["Warning: " + warning for warning in ready["warnings"]]
+        if not report["ok"]:
+            results += report["issues"] + [
+                "Return to Test mapping and edit the price mapping before saving."
+            ]
+        return self.async_show_form(
+            step_id="control_readiness",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("action", default="finish"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=["finish", "test_mapping"], translation_key="readiness_action"
+                        )
+                    ),
+                    vol.Optional("save_advisory", default=False): bool,
+                }
+            ),
+            description_placeholders={
+                "results": "\n\n".join(results),
+                "schedule": ready["schedule_summary"],
+            },
+            errors={},
+        )
+
+
+class ScheduleFlowMixin(MappingReadinessFlowMixin):
     """Edit a copied weekly schedule with selectors, saving only on Finish."""
 
     def _schedule_context(self):
@@ -201,6 +332,9 @@ class ScheduleFlowMixin:
             step_id="schedule",
             menu_options=choices,
             description_placeholders={
+                "schedule_preview": schedule_summary(
+                    Settings.from_mapping({**self._schedule_context(), "schedule": windows})
+                ),
                 "windows": "\n".join(self._window_label(index) for index in range(len(windows)))
                 or "No windows: use the configured target continuously.",
             },
@@ -353,7 +487,10 @@ class ScheduleFlowMixin:
                 data_schema=vol.Schema({}),
                 errors={"base": "invalid_configuration"},
             )
-        return self.async_create_entry(title=self._schedule_entry_title(data), data=data)
+        self._read_only_check = False
+        self._review_data = data
+        self._mapping_next = "readiness"
+        return await self.async_step_test_mapping()
 
 
 class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
@@ -413,6 +550,10 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
             except ValueError, TypeError, KeyError:
                 errors["base"] = "invalid_configuration"
             else:
+                if section == "prices":
+                    self._review_data = self._data.copy()
+                    self._mapping_next = "schedule"
+                    return await self.async_step_test_mapping()
                 return await getattr(self, f"async_step_{following}")()
         return self.async_show_form(
             step_id=section, data_schema=schema(section, self._data), errors=errors
@@ -426,8 +567,20 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
         self._pending = {}
 
     async def async_step_init(self, user_input=None):
+        self._read_only_check = True
+        self._review_data = None
+        self._mapping_next = "readiness"
         return self.async_show_menu(
-            step_id="init", menu_options=["user", "prices", "room", "sources", "schedule"]
+            step_id="init",
+            menu_options=[
+                "user",
+                "prices",
+                "room",
+                "sources",
+                "schedule",
+                "test_mapping",
+                "control_readiness",
+            ],
         )
 
     async def async_step_user(self, user_input=None):
@@ -452,6 +605,7 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
         values = {**self.config_entry.data, **self.config_entry.options, **self._pending}
         errors = {}
         if user_input is not None:
+            self._read_only_check = False
             if section == "user":
                 if (
                     not isinstance(user_input.get("name"), str)
@@ -489,7 +643,10 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
             except ValueError, TypeError, KeyError:
                 errors["base"] = "invalid_configuration"
             else:
-                return self.async_create_entry(title="", data=values)
+                self._pending.update(values)
+                self._review_data = values
+                self._mapping_next = "readiness"
+                return await self.async_step_test_mapping()
         return self.async_show_form(
             step_id=section, data_schema=schema(section, values), errors=errors
         )

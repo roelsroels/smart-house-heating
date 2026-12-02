@@ -37,7 +37,7 @@ function fixture(now = Date.now(), strategies = ["hp", "gas", "hp"]) {
       generated_at: new Date(now).toISOString(), data_valid_until: new Date(start + 3600000).toISOString(),
       source_names: { hp: "Heat pump (Airco)", gas: "Gas/CV heating" }, timezone: "Europe/Amsterdam",
       source_profiles: { hp: { capacity_kw: 4.5 } }, max_data_age_minutes: 60,
-      control: { entity_id: "switch.living_room_automatic_heating_control", status: "advisory", armed: false, recovery_pending: false },
+      control: { readiness: { ready: true, issues: [], warnings: [], checked_at: new Date(now).toISOString(), expires_at: new Date(now + 60000).toISOString() }, entity_id: "switch.living_room_automatic_heating_control", status: "advisory", armed: false, recovery_pending: false },
       slots: strategies.map((strategy, index) => ({
         start: new Date(start + index * 3600000).toISOString(), end: new Date(start + (index + 1) * 3600000).toISOString(),
         strategy, electricity_price: [0.20, 0.90, 0.30][index % 3], gas_price: 1.20,
@@ -301,4 +301,54 @@ test("the freshness timer is independent of state pushes and cleaned up on remov
     card.connectedCallback(); assert.equal(interval, 30000); callback(); assert.equal(renders, 2);
     card.disconnectedCallback(); assert.equal(cleared, 42);
   } finally { globalThis.setInterval = oldSet; globalThis.clearInterval = oldClear; }
+});
+
+test("a valid advice plan cannot enable control with unresolved readiness blockers", async () => {
+  const plan = fixture();
+  plan.attributes.control.readiness = {
+    ready: false, checked_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60000).toISOString(),
+    issues: [{ message: "Airco minimum 18°C conflicts with the 16°C setback" }, { message: "Nest is off" }, { message: "Room temperature exceeds the 300-second age limit" }],
+    warnings: ["Central thermostat affects other rooms"], schedule_summary: "20°C weekdays 08:00–22:00; 16°C overnight and all weekend",
+  };
+  const { card, calls } = controlCard({ plan });
+  assert.equal(normalizePlan(plan).valid, true);
+  assert.match(card.shadowRoot.innerHTML, /data-action="control"[^>]*disabled/);
+  for (const text of ["Airco minimum", "Nest is off", "300-second age limit", "other rooms", "all weekend"]) assert.ok(card.shadowRoot.innerHTML.includes(text));
+  await card._toggleControl();
+  assert.deepEqual(calls, []);
+  assert.match(card.shadowRoot.innerHTML, /class="timeline-scroll"/);
+});
+
+test("missing, expired, malformed or contradictory readiness never permits Enable", async () => {
+  for (const change of [
+    (attrs) => { delete attrs.control.readiness; },
+    (attrs) => { attrs.control.readiness.expires_at = new Date(Date.now()-1).toISOString(); },
+    (attrs) => { attrs.control.readiness.expires_at = "garbage"; },
+    (attrs) => { attrs.control.readiness.checked_at = new Date(Date.now()+60000).toISOString(); },
+    (attrs) => { attrs.control.readiness.issues = [{ message: "Blocked" }]; },
+  ]) {
+    const plan = fixture(); change(plan.attributes);
+    const { card, calls } = controlCard({ plan });
+    await card._toggleControl(); assert.deepEqual(calls, []);
+    const pause = controlCard({ plan, controlState: "on" });
+    await pause.card._toggleControl(); assert.equal(pause.calls[0][1], "turn_off");
+  }
+});
+
+test("advanced input checks show fetch and report timestamps separately and escape source text", () => {
+  const plan = fixture();
+  plan.attributes.input_validation = { value: ".25", unit: "EUR/kWh", fetched_at: "2026-12-02T13:00:00Z", last_reported: "2026-12-02T15:00:00Z", age_seconds: 7200, fields: ["today", "tomorrow"], coverage: { hours: 24 }, issues: ["<img onerror=alert(1)>"], warnings: ["Fresh HA reporting does not prove a new fetch"] };
+  const { card, calls } = controlCard({ plan }); card._tab = "advanced"; card._render();
+  assert.match(card.shadowRoot.innerHTML, /Source fetched/); assert.match(card.shadowRoot.innerHTML, /HA reported/);
+  assert.match(card.shadowRoot.innerHTML, /13:00:00Z/); assert.match(card.shadowRoot.innerHTML, /15:00:00Z/);
+  assert.match(card.shadowRoot.innerHTML, /today, tomorrow/); assert.doesNotMatch(card.shadowRoot.innerHTML, /<img/);
+  assert.deepEqual(calls, []);
+});
+
+test("planning differentiates a gap today from unpublished tomorrow", () => {
+  const plan = fixture(); const { card } = controlCard({ plan });
+  plan.attributes.input_validation = { coverage: { hours: 3, status: "gap_today" } }; card._render();
+  assert.match(card.shadowRoot.innerHTML, /gap in today's prices/); assert.doesNotMatch(card.shadowRoot.innerHTML, /plan grows when tomorrow/);
+  plan.attributes.input_validation.coverage.status = "tomorrow_not_published"; card._render();
+  assert.match(card.shadowRoot.innerHTML, /Tomorrow's prices are not published yet/);
 });

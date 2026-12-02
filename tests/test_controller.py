@@ -1,31 +1,24 @@
 """Exercise ownership, interlocks and recovery without a live installation."""
 
 import asyncio
-import importlib.util
-import sys
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 
-# Import the pure module without executing the Home Assistant package setup.
-_path = Path(__file__).parents[1] / "custom_components/smart_house_heating/controller.py"
-_spec = importlib.util.spec_from_file_location("slim_controller_test", _path)
-_module = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = _module
-_spec.loader.exec_module(_module)
-ClimateSnapshot = _module.ClimateSnapshot
-SafeController = _module.SafeController
+from custom_components.smart_house_heating.controller import ClimateSnapshot, SafeController
+
 NOW = datetime(2026, 12, 2, 12, tzinfo=UTC)
 
 
 class FakeAdapter:
     def __init__(self):
         self.states = {
-            "climate.boiler": ClimateSnapshot("climate.boiler", "heat", 19.0),
-            "climate.heat_pump": ClimateSnapshot("climate.heat_pump", "heat", 18.0),
+            "climate.boiler": ClimateSnapshot("climate.boiler", "heat", 19.0, target_step=0.5),
+            "climate.heat_pump": ClimateSnapshot(
+                "climate.heat_pump", "heat", 18.0, target_step=0.5
+            ),
         }
         self.writes = []
         self.persisted = {"version": 1, "owned": {}}

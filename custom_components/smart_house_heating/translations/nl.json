@@ -30,12 +30,14 @@
           "electricity_surcharge": "Aanvullende stroomprijscorrectie (EUR/kWh)",
           "gas_surcharge": "Aanvullende gasprijscorrectie (EUR/m³)",
           "max_data_age_minutes": "Maximale ouderdom stroom-/weerdata (minuten)",
-          "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)"
+          "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)",
+          "electricity_fetched_at_attribute": "Attribuut ophaaltijd stroom",
+          "gas_fetched_at_attribute": "Attribuut ophaaltijd gas"
         },
         "data_description": {
           "electricity_price_entity_id": "Kies een bestaande sensor met uw stroomprijs en, indien beschikbaar, gepubliceerde prijsverwachtingen.",
           "gas_price_entity_id": "Kies uw gasprijssensor wanneer gas-/cv-verwarming is opgenomen. Reken de waarde om naar EUR/m³.",
-          "electricity_price_attributes": "Gebruik de attribuutnamen voor prijsverwachtingen uit uw prijsintegratie, gescheiden door komma’s, bijvoorbeeld today, tomorrow. Laat dit leeg voor alleen de actuele prijs; daarmee ontstaat geen vooruitblik.",
+          "electricity_price_attributes": "Gebruik de attribuutnamen voor prijsverwachtingen uit uw prijsintegratie, gescheiden door komma’s, bijvoorbeeld today, tomorrow. Laat dit leeg voor alleen de actuele prijs; daarmee ontstaat geen vooruitblik. Alleen actuele prijs vereist expliciete valid_from/valid_to of start/end; een kwartierprijs vult nooit een uur.",
           "electricity_start_key": "De naam van de begintijd in elk prijsrecord, bijvoorbeeld start. Tijden moeten hun afwijking van UTC bevatten.",
           "electricity_end_key": "De naam van de eindtijd, bijvoorbeeld end. Als deze ontbreekt of leeg is, wordt het hieronder ingestelde interval gebruikt.",
           "electricity_value_key": "De naam van de prijs in elk prijsrecord, bijvoorbeeld price.",
@@ -46,7 +48,9 @@
           "electricity_surcharge": "Aanvullende EUR/kWh die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
           "gas_surcharge": "Aanvullende EUR/m³ die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
           "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
-          "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
+          "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen.",
+          "electricity_fetched_at_attribute": "Standaard fetched_at. Een aanwezige brontijd is leidend, ook bij ongeldige of oude gegevens. Bij afwezigheid wordt HA last_reported gebruikt met een waarschuwing: opnieuw melden bewijst geen nieuwe tariefophaling.",
+          "gas_fetched_at_attribute": "Standaard fetched_at. Een aanwezige brontijd is leidend, ook bij ongeldige of oude gegevens. Bij afwezigheid wordt HA last_reported gebruikt met een waarschuwing: opnieuw melden bewijst geen nieuwe tariefophaling."
         }
       },
       "room": {
@@ -115,7 +119,7 @@
       },
       "schedule": {
         "title": "Wekelijks comfortschema",
-        "description": "Voeg de tijden toe waarop deze zone comfortabel moet zijn. Buiten die perioden geldt de verlaagde temperatuur. Zonder perioden geldt doorlopend comfort. Nachtelijke perioden beginnen op de gekozen dag.\n\n{windows}\n\nNa opslaan blijft de automatische regeling uitgeschakeld.",
+        "description": "Voeg de tijden toe waarop deze zone comfortabel moet zijn. Buiten die perioden geldt de verlaagde temperatuur. Zonder perioden geldt doorlopend comfort. Nachtelijke perioden beginnen op de gekozen dag.\n\n{windows}\n\nNa opslaan blijft de automatische regeling uitgeschakeld.\n\n{schedule_preview}",
         "menu_options": {
           "add_window": "Comfortperiode toevoegen",
           "edit_window": "Comfortperiode wijzigen",
@@ -156,6 +160,24 @@
       "finish": {
         "title": "Configuratie controleren",
         "description": "Het schema kon niet worden opgeslagen. Controleer de zone-instellingen en comfortperioden voordat u opnieuw opslaat."
+      },
+      "test_mapping": {
+        "title": "Koppeling testen",
+        "description": "Alleen lezen: geen verwarmingsopdrachten. Suggesties worden nooit automatisch gekozen.\n\n{results}",
+        "data": {
+          "action": "Volgende stap"
+        }
+      },
+      "control_readiness": {
+        "title": "Gereedheid voor regeling",
+        "description": "Deze controle wijzigt geen thermostaten. Bij het inschakelen worden prijsdekking, weer en alle controles opnieuw gecontroleerd. Opslaan laat de regeling uit.\n\n{results}\n\nVolledig weekschema:\n\n{schedule}",
+        "data": {
+          "action": "Volgende stap",
+          "save_advisory": "Opslaan voor advies terwijl regeling geblokkeerd is"
+        },
+        "data_description": {
+          "save_advisory": "Je kunt de planning bekijken. Problemen met thermostaten of kamermetingen moeten zijn opgelost om regeling in te schakelen."
+        }
       }
     },
     "error": {
@@ -171,7 +193,9 @@
           "prices": "Prijzen koppelen",
           "room": "Ruimte en veiligheidsgrenzen",
           "sources": "Verwarmingsbronnen",
-          "schedule": "Wekelijks comfortschema"
+          "schedule": "Wekelijks comfortschema",
+          "test_mapping": "Koppeling testen",
+          "control_readiness": "Gereedheid voor regeling"
         }
       },
       "user": {
@@ -203,12 +227,14 @@
           "electricity_surcharge": "Aanvullende stroomprijscorrectie (EUR/kWh)",
           "gas_surcharge": "Aanvullende gasprijscorrectie (EUR/m³)",
           "max_data_age_minutes": "Maximale ouderdom stroom-/weerdata (minuten)",
-          "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)"
+          "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)",
+          "electricity_fetched_at_attribute": "Attribuut ophaaltijd stroom",
+          "gas_fetched_at_attribute": "Attribuut ophaaltijd gas"
         },
         "data_description": {
           "electricity_price_entity_id": "Kies een bestaande sensor met uw stroomprijs en, indien beschikbaar, gepubliceerde prijsverwachtingen.",
           "gas_price_entity_id": "Kies uw gasprijssensor wanneer gas-/cv-verwarming is opgenomen. Reken de waarde om naar EUR/m³.",
-          "electricity_price_attributes": "Gebruik de attribuutnamen voor prijsverwachtingen uit uw prijsintegratie, gescheiden door komma’s, bijvoorbeeld today, tomorrow. Laat dit leeg voor alleen de actuele prijs; daarmee ontstaat geen vooruitblik.",
+          "electricity_price_attributes": "Gebruik de attribuutnamen voor prijsverwachtingen uit uw prijsintegratie, gescheiden door komma’s, bijvoorbeeld today, tomorrow. Laat dit leeg voor alleen de actuele prijs; daarmee ontstaat geen vooruitblik. Alleen actuele prijs vereist expliciete valid_from/valid_to of start/end; een kwartierprijs vult nooit een uur.",
           "electricity_start_key": "De naam van de begintijd in elk prijsrecord, bijvoorbeeld start. Tijden moeten hun afwijking van UTC bevatten.",
           "electricity_end_key": "De naam van de eindtijd, bijvoorbeeld end. Als deze ontbreekt of leeg is, wordt het hieronder ingestelde interval gebruikt.",
           "electricity_value_key": "De naam van de prijs in elk prijsrecord, bijvoorbeeld price.",
@@ -219,7 +245,9 @@
           "electricity_surcharge": "Aanvullende EUR/kWh die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
           "gas_surcharge": "Aanvullende EUR/m³ die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
           "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
-          "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
+          "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen.",
+          "electricity_fetched_at_attribute": "Standaard fetched_at. Een aanwezige brontijd is leidend, ook bij ongeldige of oude gegevens. Bij afwezigheid wordt HA last_reported gebruikt met een waarschuwing: opnieuw melden bewijst geen nieuwe tariefophaling.",
+          "gas_fetched_at_attribute": "Standaard fetched_at. Een aanwezige brontijd is leidend, ook bij ongeldige of oude gegevens. Bij afwezigheid wordt HA last_reported gebruikt met een waarschuwing: opnieuw melden bewijst geen nieuwe tariefophaling."
         }
       },
       "room": {
@@ -288,7 +316,7 @@
       },
       "schedule": {
         "title": "Wekelijks comfortschema",
-        "description": "Voeg de tijden toe waarop deze zone comfortabel moet zijn. Buiten die perioden geldt de verlaagde temperatuur. Zonder perioden geldt doorlopend comfort. Nachtelijke perioden beginnen op de gekozen dag.\n\n{windows}\n\nNa opslaan blijft de automatische regeling uitgeschakeld.",
+        "description": "Voeg de tijden toe waarop deze zone comfortabel moet zijn. Buiten die perioden geldt de verlaagde temperatuur. Zonder perioden geldt doorlopend comfort. Nachtelijke perioden beginnen op de gekozen dag.\n\n{windows}\n\nNa opslaan blijft de automatische regeling uitgeschakeld.\n\n{schedule_preview}",
         "menu_options": {
           "add_window": "Comfortperiode toevoegen",
           "edit_window": "Comfortperiode wijzigen",
@@ -329,6 +357,24 @@
       "finish": {
         "title": "Configuratie controleren",
         "description": "Het schema kon niet worden opgeslagen. Controleer de zone-instellingen en comfortperioden voordat u opnieuw opslaat."
+      },
+      "test_mapping": {
+        "title": "Koppeling testen",
+        "description": "Alleen lezen: geen verwarmingsopdrachten. Suggesties worden nooit automatisch gekozen.\n\n{results}",
+        "data": {
+          "action": "Volgende stap"
+        }
+      },
+      "control_readiness": {
+        "title": "Gereedheid voor regeling",
+        "description": "Deze controle wijzigt geen thermostaten. Bij het inschakelen worden prijsdekking, weer en alle controles opnieuw gecontroleerd. Opslaan laat de regeling uit.\n\n{results}\n\nVolledig weekschema:\n\n{schedule}",
+        "data": {
+          "action": "Volgende stap",
+          "save_advisory": "Opslaan voor advies terwijl regeling geblokkeerd is"
+        },
+        "data_description": {
+          "save_advisory": "Je kunt de planning bekijken. Problemen met thermostaten of kamermetingen moeten zijn opgelost om regeling in te schakelen."
+        }
       }
     },
     "error": {
@@ -351,6 +397,20 @@
         "4": "Vrijdag",
         "5": "Zaterdag",
         "6": "Zondag"
+      }
+    },
+    "mapping_action": {
+      "options": {
+        "retry": "Opnieuw testen",
+        "edit_prices": "Prijskoppeling wijzigen",
+        "continue": "Doorgaan",
+        "back": "Terug"
+      }
+    },
+    "readiness_action": {
+      "options": {
+        "finish": "Afronden / terug",
+        "test_mapping": "Koppeling opnieuw testen"
       }
     }
   }

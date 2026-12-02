@@ -1,12 +1,14 @@
 """Integration constants."""
 
 DOMAIN = "smart_house_heating"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 PLATFORMS = ["sensor", "switch"]
 DEFAULTS = {
     "name": "Smart house heating",
     "price_source": "home_assistant",
     "electricity_price_attributes": "prices",
+    "electricity_fetched_at_attribute": "fetched_at",
+    "gas_fetched_at_attribute": "fetched_at",
     "electricity_start_key": "start",
     "electricity_end_key": "end",
     "electricity_value_key": "price",

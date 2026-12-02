@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
+from .checks import climate_issues, input_issues
+
 
 @dataclass(frozen=True)
 class ClimateSnapshot:
@@ -26,6 +28,7 @@ class ClimateSnapshot:
     min_temperature: float = 5.0
     max_temperature: float = 35.0
     available: bool = True
+    target_step: float | None = None
 
 
 class ClimateAdapter(Protocol):
@@ -286,18 +289,17 @@ class SafeController:
             ):
                 await self._disarm("invalid_temperature_limits", now)
                 return
-            if prices_fresh is not True:
-                await self._disarm("missing_or_stale_prices", now)
-                return
-            if not _finite(indoor_temperature) or not _aware(indoor_updated_at):
-                await self._disarm("missing_indoor_temperature", now)
-                return
-            age = (now - indoor_updated_at).total_seconds()
-            if age < -5 or age > max_indoor_age_seconds:
-                await self._disarm("stale_indoor_temperature", now)
-                return
-            if not min_temperature <= indoor_temperature < max_temperature:
-                await self._disarm("indoor_temperature_limit", now)
+            problems = input_issues(
+                now=now,
+                prices_fresh=prices_fresh,
+                indoor_temperature=indoor_temperature,
+                indoor_updated_at=indoor_updated_at,
+                min_temperature=min_temperature,
+                max_temperature=max_temperature,
+                max_indoor_age_seconds=max_indoor_age_seconds,
+            )
+            if problems:
+                await self._disarm(problems[0]["code"], now)
                 return
             snapshots: dict[str, ClimateSnapshot] = {}
             try:
@@ -319,12 +321,15 @@ class SafeController:
                     ):
                         await self._disarm("manual_override", now)
                         return
-                    if (
-                        not snapshot.min_temperature <= setback_temperature
-                        or not target_temperature <= snapshot.max_temperature
-                        or not min_temperature <= snapshot.target_temperature <= max_temperature
-                    ):
-                        await self._disarm("entity_temperature_limits", now)
+                    problems = climate_issues(
+                        snapshot,
+                        [("setback", setback_temperature), ("target", target_temperature)],
+                        min_temperature,
+                        max_temperature,
+                        entity_id,
+                    )
+                    if problems:
+                        await self._disarm(problems[0]["code"], now)
                         return
                     snapshots[entity_id] = snapshot
                 self._observed = snapshots
