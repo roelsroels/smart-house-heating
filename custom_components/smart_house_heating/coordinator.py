@@ -202,8 +202,12 @@ class HeatingCoordinator(DataUpdateCoordinator):
             value = finite(gas.state) if gas else None
             if value is None:
                 raise ValueError("Gas price sensor is unavailable or not numeric")
-            updated = min(updated, gas.last_reported)
-            # Explicitly bounded current gas tariff; planner labels carry-forward.
+            if gas.last_reported > now + timedelta(minutes=5):
+                raise ValueError("Gas price report timestamp is in the future")
+            # Gas tariffs commonly update once daily. Their independent age
+            # bound is max_gas_carry_hours, not electricity's polling interval.
+            # Anchor to the actual report so a rebuild cannot extend validity.
+            # The planner labels every hour after this first hour estimated.
             start = gas.last_reported.replace(minute=0, second=0, microsecond=0)
             gas_points = (
                 PricePoint(

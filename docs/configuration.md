@@ -17,7 +17,7 @@ Choose `home_assistant` as the price source. The integration reads entities alre
 | Gas price factor | Converts the sensor state to EUR/m³; default `1` |
 | Confirm all-in prices | Required confirmation that units and inclusion of VAT/taxes/fees have been checked |
 | Electricity / gas surcharge | Adds only your missing contract costs in EUR/kWh / EUR/m³; default `0` |
-| Maximum data age | Default `60` minutes; checks price entity reports and weather retrieval time |
+| Maximum data age | Default `60` minutes; checks electricity entity reports and weather retrieval time. Gas uses its separate tariff-age bound |
 | Maximum gas carry | Default `36` hours from the latest tariff's start; carried hours are explicitly marked `gas_estimated` |
 
 Use `1` for electricity in EUR/kWh, `0.01` for cents/kWh and `0.001` for EUR/MWh. VAT and supplier fees are not inferred or automatically added. If an entity exposes wholesale prices, convert it into the actual contract tariff or use an appropriate surcharge before trusting its comparison.
@@ -43,9 +43,9 @@ If the provider uses a dictionary keyed by time, nested paths, a separate foreca
 
 Clear the forecast-attributes field to use the electricity sensor's numeric state. That value is assumed to apply to the entire current hour, and the entity must have reported during that hour. The resulting plan contains at most one hour. It does not extend into a later hour merely because the same value remains in state storage.
 
-The gas entity supplies its current numeric tariff. It is assumed to apply to its report's hour, then may be carried forward within the configured gas-age bound and marked estimated. Gas sensor availability and report freshness are still required. A gas forecast attribute adapter is outside this MVP.
+The gas entity supplies its current numeric tariff. It is assumed to apply to its report's hour, then may be carried forward within the configured gas-age bound and marked estimated. A daily gas sensor does not have to report every hour: its report timestamp anchors the separate gas-age bound. Unavailable, future-dated or expired gas readings cannot supply a plan. A gas forecast attribute adapter is outside this MVP.
 
-Freshness uses Home Assistant's `last_reported`, not only `last_changed`, so an unchanged tariff that is regularly reported can remain fresh. If an upstream integration re-reports old data as fresh, this integration cannot independently detect that; use a trustworthy price source. A valid future interval alone is insufficient when the entity report has gone stale.
+Freshness uses Home Assistant's `last_reported`, not only `last_changed`, so an unchanged tariff that is regularly reported can remain fresh. If an upstream integration re-reports old data as fresh, this integration cannot independently detect that; use a trustworthy price source. A valid future electricity interval alone is insufficient when the electricity entity report has gone stale. Gas carry-forward remains explicitly bounded and labeled estimated.
 
 ## Direct EnergyZero prices
 

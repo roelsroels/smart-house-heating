@@ -204,3 +204,81 @@ async def test_room_maximum_releases_to_original_thermostats(environment):
     assert not coordinator.controller.armed
     assert coordinator.controller.reason == "indoor_temperature_limit"
     assert hass.states.get("climate.hp").attributes["temperature"] == 19
+
+
+async def test_daily_gas_price_uses_independent_age_bound_and_is_labeled_estimated(environment):
+    hass, coordinator, commands, _, now = environment
+    gas = hass.states.get("sensor.gas")
+    gas.last_reported = now - timedelta(hours=12)
+    reported = gas.last_reported
+    await coordinator.async_tick(now)
+    assert (
+        coordinator.forecast.prices_fetched_at
+        == hass.states.get("sensor.electricity").last_reported
+    )
+    assert coordinator.plan.slots
+    assert coordinator.plan.slots[0].gas_estimated is True
+    assert coordinator.plan.slots[0].gas_price == pytest.approx(1.20)
+    anchor = coordinator.forecast.gas[0].start
+    assert anchor == reported.replace(minute=0, second=0, microsecond=0)
+    # Rebuilding from the same HA state must not extend the gas tariff's age.
+    await coordinator.async_tick(now + timedelta(minutes=30))
+    assert coordinator.forecast.gas[0].start == anchor
+    assert hass.states.get("sensor.gas").last_reported == reported
+    await coordinator.async_arm()
+    assert coordinator.controller.armed
+    assert commands
+
+
+async def test_gas_older_than_configured_carry_bound_never_controls(environment):
+    hass, coordinator, commands, _, now = environment
+    hass.states.get("sensor.gas").last_reported = now - timedelta(hours=37)
+    await coordinator.async_tick(now)
+    assert coordinator.plan.status == "missing_gas"
+    assert not coordinator.plan.slots
+    await coordinator.async_arm()
+    assert not coordinator.controller.armed
+    assert not commands
+
+
+async def test_expired_gas_releases_control_to_original_thermostats(environment):
+    hass, coordinator, _, _, now = environment
+    await coordinator.async_arm()
+    assert coordinator.controller.armed
+    hass.states.get("sensor.gas").last_reported = now - timedelta(hours=37)
+    await coordinator.async_tick(now)
+    assert not coordinator.controller.armed
+    assert coordinator.plan.status == "missing_gas"
+    assert hass.states.get("climate.hp").attributes["temperature"] == 19
+    assert hass.states.get("climate.boiler").attributes["temperature"] == 18
+
+
+async def test_local_gas_carry_bound_is_configurable(environment):
+    hass, coordinator, _, _, now = environment
+    coordinator.settings = replace(coordinator.settings, max_gas_carry_hours=12)
+    hass.states.get("sensor.gas").last_reported = now - timedelta(hours=13)
+    await coordinator.async_tick(now)
+    assert coordinator.plan.status == "missing_gas"
+    assert not coordinator.plan.slots
+
+
+async def test_fresh_daily_gas_does_not_hide_stale_electricity(environment):
+    hass, coordinator, commands, _, now = environment
+    hass.states.get("sensor.electricity").last_reported = now - timedelta(minutes=61)
+    await coordinator.async_tick(now)
+    assert coordinator.plan.status == "stale_prices"
+    assert not coordinator.plan.slots
+    await coordinator.async_arm()
+    assert not coordinator.controller.armed
+    assert not commands
+
+
+async def test_future_gas_report_is_rejected_and_never_controls(environment):
+    hass, coordinator, commands, _, now = environment
+    hass.states.get("sensor.gas").last_reported = now + timedelta(minutes=6)
+    with pytest.raises(ValueError, match="in the future"):
+        coordinator._local_forecast(now, coordinator.forecast.weather, now)
+    await coordinator.async_arm()
+    assert not coordinator.controller.armed
+    assert not coordinator.plan.slots
+    assert not commands
