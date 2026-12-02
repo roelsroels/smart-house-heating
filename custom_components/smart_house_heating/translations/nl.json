@@ -29,7 +29,7 @@
           "prices_all_in_confirmed": "Ik bevestig dat deze prijzen btw, belastingen en leverancierskosten bevatten",
           "electricity_surcharge": "Aanvullende stroomprijscorrectie (EUR/kWh)",
           "gas_surcharge": "Aanvullende gasprijscorrectie (EUR/m³)",
-          "max_data_age_minutes": "Maximale leeftijd van prijs- en weergegevens (minuten)",
+          "max_data_age_minutes": "Maximale ouderdom stroom-/weerdata (minuten)",
           "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)"
         },
         "data_description": {
@@ -45,7 +45,7 @@
           "prices_all_in_confirmed": "Controleer btw, energiebelastingen, leverancierskosten en eenheden voordat u bevestigt. Groothandelsprijzen inclusief btw zijn op zichzelf geen totaalprijzen.",
           "electricity_surcharge": "Aanvullende EUR/kWh die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
           "gas_surcharge": "Aanvullende EUR/m³ die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
-          "max_data_age_minutes": "De automatische optimalisatie pauzeert wanneer prijs- of weergegevens ouder zijn dan deze grens.",
+          "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
           "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
         }
       },
@@ -202,7 +202,7 @@
           "prices_all_in_confirmed": "Ik bevestig dat deze prijzen btw, belastingen en leverancierskosten bevatten",
           "electricity_surcharge": "Aanvullende stroomprijscorrectie (EUR/kWh)",
           "gas_surcharge": "Aanvullende gasprijscorrectie (EUR/m³)",
-          "max_data_age_minutes": "Maximale leeftijd van prijs- en weergegevens (minuten)",
+          "max_data_age_minutes": "Maximale ouderdom stroom-/weerdata (minuten)",
           "max_gas_carry_hours": "Maximale leeftijd voor het doortrekken van gastarieven (uur)"
         },
         "data_description": {
@@ -218,7 +218,7 @@
           "prices_all_in_confirmed": "Controleer btw, energiebelastingen, leverancierskosten en eenheden voordat u bevestigt. Groothandelsprijzen inclusief btw zijn op zichzelf geen totaalprijzen.",
           "electricity_surcharge": "Aanvullende EUR/kWh die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
           "gas_surcharge": "Aanvullende EUR/m³ die bij de gekozen prijzen wordt opgeteld. Laat dit op 0 als deze kosten al zijn opgenomen.",
-          "max_data_age_minutes": "De automatische optimalisatie pauzeert wanneer prijs- of weergegevens ouder zijn dan deze grens.",
+          "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
           "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
         }
       },

@@ -1,6 +1,7 @@
 {
   "domain": "smart_house_heating",
   "name": "Smart house heating",
+  "categories": ["climate.thermostats_heating", "energy.energy_prices"],
   "codeowners": ["@roelsroels"],
   "config_flow": true,
   "documentation": "https://github.com/roelsroels/smart-house-heating",

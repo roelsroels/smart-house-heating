@@ -29,7 +29,7 @@
           "prices_all_in_confirmed": "I confirm these prices include VAT, taxes and supplier fees",
           "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
           "gas_surcharge": "Additional gas correction (EUR/m³)",
-          "max_data_age_minutes": "Maximum age of price and weather data (minutes)",
+          "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
           "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
         },
         "data_description": {
@@ -45,7 +45,7 @@
           "prices_all_in_confirmed": "Check VAT, energy taxes, supplier charges and units before confirming. VAT-inclusive wholesale prices alone are not all-in prices.",
           "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
           "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
-          "max_data_age_minutes": "Automatic optimization pauses when prices or weather data are older than this limit.",
+          "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
           "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
         }
       },
@@ -202,7 +202,7 @@
           "prices_all_in_confirmed": "I confirm these prices include VAT, taxes and supplier fees",
           "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
           "gas_surcharge": "Additional gas correction (EUR/m³)",
-          "max_data_age_minutes": "Maximum age of price and weather data (minutes)",
+          "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
           "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
         },
         "data_description": {
@@ -218,7 +218,7 @@
           "prices_all_in_confirmed": "Check VAT, energy taxes, supplier charges and units before confirming. VAT-inclusive wholesale prices alone are not all-in prices.",
           "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
           "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
-          "max_data_age_minutes": "Automatic optimization pauses when prices or weather data are older than this limit.",
+          "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
           "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
         }
       },

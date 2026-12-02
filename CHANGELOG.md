@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Honor the separate gas-tariff age limit for existing Home Assistant sensors that report only daily, while retaining strict electricity and weather freshness checks.
+- Add Marketplace categories for heating and energy prices.
+
 ## 0.1.0 — MVP
 
 - Separate HACS-compatible Home Assistant custom integration based on slim-verwarmen's COP, heat-demand and source-cost comparison.
