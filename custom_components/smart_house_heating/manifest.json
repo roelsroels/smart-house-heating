@@ -1,6 +1,9 @@
 {
   "domain": "smart_house_heating",
   "name": "Smart house heating",
+  "after_dependencies": [
+    "weather"
+  ],
   "categories": [
     "climate.thermostats_heating",
     "energy.energy_prices"
@@ -19,5 +22,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/roelsroels/smart-house-heating/issues",
   "requirements": [],
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

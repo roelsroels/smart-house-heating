@@ -190,7 +190,7 @@ def test_energyzero_form_does_not_request_home_assistant_sensor_mappings():
         {"electricity_price_entity_id": "switch.price"},
         {"electricity_price_entity_id": "sensor."},
         {"gas_price_entity_id": "sensor.gas.bad"},
-        {"indoor_temperature_entity_id": "climate.room"},
+        {"indoor_temperature_entity_id": "switch.room"},
         {"inside_temperature": float("nan")},
         {"inside_temperature": True},
         {"inside_temperature": 41},
@@ -220,27 +220,19 @@ async def test_complete_initial_flow_energyzero_is_advisory_and_uses_ha_location
         flow_hass,
         {
             "user": {"name": "Living room", "price_source": "energyzero"},
-            "sources": {
-                "heat_pump_name": "Airco",
-                "heat_pump_model": "My heat pump model",
-                "heat_pump_capacity_kw": 3.2,
-                "cop_correction": 85,
-                "boiler_efficiency": 0.88,
-                "boiler_model": "My gas heating model",
-            },
         },
     )
-    assert visited == ["user", "room", "sources", "prices", "test_mapping", "schedule"]
+    assert visited == ["user", "sources", "room", "schedule"]
     result = await complete_review(_flow, result)
     assert result["type"] == "create_entry"
     assert result["title"] == "Living room"
     data = result["data"]
     assert data["latitude"] == 52.37
     assert data["timezone"] == "Europe/Amsterdam"
-    assert data["heat_pump_capacity_kw"] == 3.2
-    assert data["heat_pump_model"] == "My heat pump model"
-    assert data["boiler_efficiency"] == 0.88
-    assert data["boiler_model"] == "My gas heating model"
+    assert data["heat_pump_capacity_kw"] == 4.5
+    assert data["heat_pump_model"] == "Mitsubishi SCM40ZS-W"
+    assert data["boiler_efficiency"] == 0.90
+    assert data["boiler_model"] == "Intergas 28/24A"
     assert "heat_pump_entity_id" not in data
     assert "indoor_temperature_entity_id" not in data
     assert "automatic_control" not in data
@@ -258,10 +250,6 @@ async def test_complete_initial_flow_uses_existing_ha_prices(flow_hass):
             "prices": {
                 "electricity_price_entity_id": "sensor.power",
                 "gas_price_entity_id": "sensor.gas",
-                "electricity_price_attributes": "today,tomorrow",
-                "electricity_start_key": "from",
-                "electricity_value_key": "amount",
-                "electricity_price_factor": 0.001,
                 "prices_all_in_confirmed": True,
             },
             "schedule": [
@@ -277,7 +265,10 @@ async def test_complete_initial_flow_uses_existing_ha_prices(flow_hass):
     result = await complete_review(_flow, result)
     assert result["type"] == "create_entry"
     assert result["data"]["electricity_price_entity_id"] == "sensor.power"
-    assert result["data"]["electricity_price_factor"] == 0.001
+    from custom_components.smart_house_heating.input_validation import resolve_price_options
+
+    assert result["data"]["price_format"] == "automatic"
+    assert resolve_price_options(flow_hass, result["data"])["electricity_price_factor"] == 0.001
     assert result["data"]["schedule"][0]["temperature"] == 21
     assert "schedule_json" not in result["data"]
 
@@ -303,8 +294,8 @@ async def test_missing_price_mapping_stays_on_prices_and_is_repairable(flow_hass
     flow = SmartHouseHeatingFlow()
     flow.hass = flow_hass
     await flow.async_step_user({"name": "Room", "price_source": "home_assistant"})
-    await flow.async_step_room({})
-    result = await flow.async_step_sources({})
+    await flow.async_step_sources({})
+    result = await flow.async_step_room({})
     assert result["step_id"] == "prices"
     result = await flow.async_step_prices({})
     assert result["step_id"] == "prices"
@@ -323,7 +314,7 @@ async def test_initial_invalid_name_is_repairable_at_first_step(flow_hass):
     assert result["errors"]
     assert (await flow.async_step_user({"name": "Room", "price_source": "energyzero"}))[
         "step_id"
-    ] == "room"
+    ] == "sources"
 
 
 async def test_graphical_schedule_adds_overnight_window_and_rejects_overlap(flow_hass):
@@ -497,15 +488,18 @@ async def test_options_can_clear_optional_entity_mapping(flow_hass):
 
 async def test_profile_model_can_be_changed_or_left_empty_in_ui(flow_hass):
     flow = options_flow(flow_hass, {"price_source": "energyzero"})
-    form = await flow.async_step_sources()
+    form = await flow.async_step_heat_pump_profile()
     payload = form["data_schema"](
-        native_payload("sources", {"heat_pump_model": "Another model", "boiler_model": ""})
+        {"heat_pump_model": "Another model", "heat_pump_capacity_kw": 3.2}
     )
-    result = await flow.async_step_sources(payload)
+    result = await flow.async_step_heat_pump_profile(payload)
     result = await complete_review(flow, result)
     assert result["type"] == "create_entry"
     assert result["data"]["heat_pump_model"] == "Another model"
-    assert result["data"]["boiler_model"] == ""
+    assert result["data"]["heat_pump_capacity_kw"] == 3.2
+    form = await flow.async_step_gas_profile()
+    result = await flow.async_step_gas_profile(form["data_schema"]({"boiler_model": ""}))
+    assert (await complete_review(flow, result))["data"]["boiler_model"] == ""
 
 
 async def test_options_reject_duplicate_climates_on_sources_form(flow_hass):
@@ -520,7 +514,10 @@ async def test_options_reject_duplicate_climates_on_sources_form(flow_hass):
 async def test_read_only_configure_checks_return_without_saving_or_reload(flow_hass):
     flow = options_flow(flow_hass, ha_prices())
     menu = await flow.async_step_init()
-    assert {"test_mapping", "control_readiness"} <= set(menu["menu_options"])
+    assert "advanced" in menu["menu_options"]
+    details = await flow.async_step_input_details()
+    assert "Source fetched" in details["description_placeholders"]["results"]
+    assert (await flow.async_step_input_details({}))["step_id"] == "advanced"
     form = await flow.async_step_test_mapping()
     assert form["step_id"] == "test_mapping"
     result = await flow.async_step_test_mapping({"action": "continue"})
@@ -535,8 +532,6 @@ async def test_blocked_controls_require_explicit_advisory_save_and_keep_mapping_
 ):
     flow = options_flow(flow_hass, ha_prices(control_mode="autonomous", autonomous_confirmed=True))
     result = await flow.async_step_room({"target_temperature": 21})
-    assert result["step_id"] == "test_mapping"
-    result = await flow.async_step_test_mapping({"action": "continue"})
     assert result["step_id"] == "control_readiness"
     assert "Control blocked" in result["description_placeholders"]["results"]
     assert "Every day: 21 °C 00:00–24:00" in result["description_placeholders"]["schedule"]
@@ -562,6 +557,110 @@ async def test_autonomous_permission_screen_requires_ack_and_saves_selection(flo
     accepted = await flow.async_step_control(
         {"control_mode": "autonomous", "autonomous_confirmed": True}
     )
-    assert accepted["step_id"] == "test_mapping"
+    assert accepted["step_id"] == "control_readiness"
     saved = await complete_review(flow, accepted)
     assert saved["data"]["control_mode"] == "autonomous" and saved["data"]["autonomous_confirmed"]
+
+
+async def test_basic_forms_are_small_and_advanced_defaults_survive_round_trip(flow_hass):
+    from custom_components.smart_house_heating.config_flow import BASIC_FIELDS
+
+    flow = options_flow(
+        flow_hass,
+        ha_prices(
+            heat_pump_capacity_kw=3.7, electricity_start_key="start", indoor_max_age_seconds=600
+        ),
+    )
+    for name in ("room", "sources", "prices"):
+        form = await getattr(flow, f"async_step_{name}")()
+        assert {k.schema for k in form["data_schema"].schema} == set(BASIC_FIELDS[name])
+    for name in ("heat_pump_profile", "gas_profile", "safety", "room_estimate", "custom_prices"):
+        form = await getattr(flow, f"async_step_{name}")()
+        fields = form["data_schema"]({})
+        assert fields  # Native fields have real, prefilled defaults, without empty nested sections.
+        if name == "heat_pump_profile":
+            from homeassistant.helpers.config_validation import custom_serializer
+
+            serialized = vol.to_field_list(form["data_schema"], custom_serializer=custom_serializer)
+            assert (
+                next(item for item in serialized if item["name"] == "heat_pump_capacity_kw")[
+                    "default"
+                ]
+                == 3.7
+            )
+            assert fields["heat_pump_capacity_kw"] == 3.7
+    saved = await complete_review(flow, await flow.async_step_room({"target_temperature": 21}))
+    assert saved["data"]["heat_pump_capacity_kw"] == 3.7
+    assert saved["data"]["indoor_max_age_seconds"] == 600
+    assert saved["data"]["electricity_start_key"] == "start"
+
+
+async def test_setup_reuses_mapped_temperature_and_labels_and_weather(flow_hass):
+    flow_hass.states.async_set(
+        "climate.airco",
+        "off",
+        {
+            "friendly_name": "Living room AC",
+            "current_temperature": 19.2,
+            "temperature_unit": "°C",
+            "min_temp": 18,
+            "max_temp": 30,
+        },
+    )
+    flow_hass.states.async_set(
+        "weather.home", "cloudy", {"temperature_unit": "°C", "supported_features": 2}
+    )
+    flow = SmartHouseHeatingFlow()
+    flow.hass = flow_hass
+    await flow.async_step_user({"name": "Living room", "price_source": "home_assistant"})
+    from unittest.mock import MagicMock, patch
+
+    registry = MagicMock()
+    registry.async_get.return_value = None
+    with patch(
+        "custom_components.smart_house_heating.ha_inputs.er.async_get", return_value=registry
+    ):
+        form = await flow.async_step_sources(
+            {"heat_pump_entity_id": "climate.airco", "boiler_enabled": False}
+        )
+    assert form["step_id"] == "room"
+    values = form["data_schema"]({})
+    assert values["indoor_temperature_entity_id"] == "climate.airco"
+    assert values["setback_temperature"] == 18
+    assert flow._data["heat_pump_name"] == "Living room AC"
+    assert flow._data["weather_entity_id"] == "weather.home"
+
+
+async def test_custom_forecast_can_be_repaired_during_initial_setup(flow_hass):
+    state = flow_hass.states.get("sensor.power")
+    flow_hass.states.async_set(
+        state.entity_id,
+        state.state,
+        {
+            "unit_of_measurement": "EUR/kWh",
+            "unusual": [
+                {"from": r["start"], "until": r["end"], "cost": r["price"]}
+                for r in state.attributes["prices"]
+            ],
+        },
+    )
+    flow = SmartHouseHeatingFlow()
+    flow.hass = flow_hass
+    await flow.async_step_user({"name": "Room", "price_source": "home_assistant"})
+    await flow.async_step_sources({})
+    await flow.async_step_room({})
+    form = await flow.async_step_prices(ha_prices(electricity_price_entity_id="sensor.power"))
+    assert form["data_schema"]({})["action"] == "edit_prices"
+    custom = await flow.async_step_test_mapping({"action": "custom_format"})
+    payload = custom["data_schema"](
+        {
+            "electricity_price_attributes": "unusual",
+            "electricity_start_key": "from",
+            "electricity_end_key": "until",
+            "electricity_value_key": "cost",
+        }
+    )
+    good = await flow.async_step_custom_prices(payload)
+    assert good["data_schema"]({})["action"] == "continue"
+    assert flow._data["price_format"] == "custom"
+    assert (await flow.async_step_test_mapping({"action": "continue"}))["step_id"] == "schedule"

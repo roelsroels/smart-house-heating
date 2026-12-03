@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 — Simple setup with existing HA inputs
+
+- Reduce normal forms to sensor/entity choices, comfort/setback temperatures, weekly periods and heating mode. Move technical mapping, performance, corrections and limits to separate Advanced screens with visible defaults.
+- Recognise supported forecast lists/fields, intervals and explicit units automatically for new setups. Keep source freshness, missing-price gaps and conflict checks; retain custom mappings for existing installations and offer custom repair during first setup.
+- Reuse HA device names/models and measured thermostat room temperatures. Suggest unambiguous compatible inputs and new target defaults from reported device information.
+- Reuse an existing HA hourly weather forecast, retaining its source age. Identify the selected weather source and retain Open-Meteo when no HA forecast is selected.
+- Shorten price/readiness reviews, remove repeated price-check screens and put full read-only diagnostics under Advanced. Preserve existing custom parameters during everyday edits.
+
+No heating commands are sent by configuration or input detection. Updating/reloading leaves the session control switch off. Existing performance assumptions remain examples to review against equipment documentation.
+
 ## 0.4.0 — Autonomous heating and guided configuration
 
 - Add an explicit Autonomous heating run level: start selected mapped climate entities from Off, set the scheduled temperature, and stop non-selected sources. Use declared Heat/Off capabilities and preserve source dwell.

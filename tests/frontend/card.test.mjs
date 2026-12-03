@@ -234,7 +234,7 @@ test("autonomous permissions are visible and advice or missing consent cannot en
   assert.deepEqual(calls, []);
   plan.attributes.control.mode = "advice";
   card._render();
-  assert.match(card.shadowRoot.innerHTML, /Advice only\. Choose Autonomous control in Configure/);
+  assert.match(card.shadowRoot.innerHTML, /Advice only\. Choose Autonomous heating under Configure → Heating mode/);
   await card._toggleControl();
   assert.deepEqual(calls, []);
 });

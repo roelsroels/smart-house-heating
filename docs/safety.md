@@ -4,7 +4,7 @@ Installation, setup and ordinary advisory refreshes do not operate heating devic
 
 The bundled dashboard card displays the cost plan and its reasons; the forecast's switch times are recommendations, not guaranteed device actions. Opening Planning or Advanced metrics never arms control. The optional card control button is hidden by default and can operate only the matching zone's integration switch, through the same backend safeguards. It cannot call a thermostat or raw heating switch directly. A stale card cannot enable control; pausing an already armed controller remains available through its actual integration switch.
 
-The read-only **Control readiness** report uses the same room and thermostat predicates as the controller and lists all detected blockers. A valid price plan alone is not permission to control. Setup/configuration checks send no heating commands and offer explicit advisory-only saving while thermostat blockers remain. Native Tibber forecast retrieval is outside this release.
+The read-only **Control readiness** report uses the same room and thermostat predicates as the controller and lists all detected blockers. A valid price plan alone is not permission to control. Setup/configuration checks send no heating commands. Detailed diagnostic data is available under Advanced, while ordinary forms show the decisions and current blockers. Advice can be saved while thermostat blockers remain. Native Tibber forecast retrieval is outside this release.
 
 ## Commands
 
@@ -54,3 +54,9 @@ For removal, turn automatic control off while Home Assistant and the thermostats
 ## Review before first use
 
 Use advisory mode first and compare the reported tariffs, units, forecasts, COP assumptions and recommendations with your actual contract and devices. Test an explicit enable/pause and a manual override while present. This project has automated tests using simulated thermostats; those do not establish compatibility with any particular real heating installation. No live heating settings are modified as part of project development or CI.
+
+## Reused HA inputs
+
+Automatic price recognition checks supported fields and explicit units; it never infers taxes/fees or substitutes another entity without selection. Unknown or conflicting formats require a user-selected custom mapping. Source fetch timestamps remain authoritative, including existing custom timestamp names. Forecast gaps are retained.
+
+A selected climate entity can provide its measured room temperature (not its target), using the same age and Celsius checks as a sensor. Selected HA hourly weather is obtained read-only; its source timestamp or HA report time is retained instead of stamping a new fetch time on cached source data. Source report time cannot prove the upstream provider's fetch age. Device names/models can come from the registry; thermal performance assumptions still need review against documentation. No price check, forecast request or configuration screen changes a thermostat.

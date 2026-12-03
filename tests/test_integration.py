@@ -677,3 +677,57 @@ async def test_autonomous_cannot_be_enabled_without_configuration_acknowledgemen
     with pytest.raises(HomeAssistantError, match="acknowledge"):
         await coordinator.async_arm()
     assert not coordinator.controller.armed and not commands
+
+
+async def test_automatic_price_units_and_climate_temperature_work_in_runtime(environment):
+    hass, coordinator, commands, _, _ = environment
+    state = hass.states.get("sensor.electricity")
+    attrs = dict(state.attributes)
+    attrs["prices"] = [{**r, "price": r["price"] * 1000} for r in attrs["prices"]]
+    attrs["unit_of_measurement"] = "EUR/MWh"
+    hass.states.async_set(state.entity_id, "200", attrs)
+    climate = hass.states.get("climate.hp")
+    hass.states.async_set(
+        climate.entity_id, "off", {**climate.attributes, "current_temperature": 19.3}
+    )
+    coordinator.options.update(price_format="automatic", indoor_temperature_entity_id="climate.hp")
+    await coordinator.async_tick()
+    assert coordinator.plan.slots[0].electricity_price == pytest.approx(0.2)
+    assert coordinator.indoor()[0] == 19.3
+    assert coordinator.readiness()["ready"]
+    assert not commands
+
+
+async def test_existing_hourly_weather_is_read_only_and_keeps_source_age(environment):
+    from homeassistant.core import SupportsResponse
+
+    hass, coordinator, commands, _, now = environment
+    fetched = now - timedelta(hours=2)
+    hass.states.async_set(
+        "weather.home", "cloudy", {"temperature_unit": "°C", "fetched_at": fetched.isoformat()}
+    )
+    start = now.replace(minute=0, second=0, microsecond=0)
+
+    async def forecasts(call):
+        assert call.data["type"] == "hourly"
+        return {
+            "weather.home": {
+                "forecast": [
+                    {"datetime": (start + timedelta(hours=i)).isoformat(), "temperature": 7}
+                    for i in range(24)
+                ]
+            }
+        }
+
+    hass.services.async_register(
+        "weather", "get_forecasts", forecasts, supports_response=SupportsResponse.ONLY
+    )
+    coordinator.options["weather_entity_id"] = "weather.home"
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(side_effect=AssertionError("No duplicate weather fetch")),
+    ):
+        await coordinator.async_refresh()
+    assert coordinator.forecast.weather_fetched_at == fetched
+    assert not coordinator.plan.slots and coordinator.plan.status == "stale_weather"
+    assert not commands

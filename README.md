@@ -13,8 +13,8 @@ Compare electricity and gas heat costs, see a rolling heating plan, and optional
 
 ## What the MVP does
 
-- Uses price sensors already present in Home Assistant by default. You explicitly map forecast attributes, units and price fields; no duplicate price integration is required.
-- Optionally retrieves EnergyZero's all-in VAT-inclusive electricity/gas prices directly. Open-Meteo supplies the outdoor-temperature forecast in either mode.
+- Uses price sensors already present in Home Assistant by default. Supported forecast formats and units are recognised automatically; no duplicate price integration is required.
+- Optionally retrieves EnergyZero's all-in VAT-inclusive electricity/gas prices directly. Reuses a selected HA hourly weather forecast, with Open-Meteo available when no HA weather entity is selected.
 - Preserves the website's estimated COP, heat-demand, Gas/CV heating efficiency and heat-cost calculations, including heat-pump/gas/hybrid recommendations.
 - Builds up to 24 consecutive hourly slots, including the current hour. The plan grows across midnight as soon as published next-day prices arrive. Missing electricity intervals are never filled with an invented tariff.
 - Tests selected price mappings against live entity data before setup/configuration can be saved. Source fetch time and HA report time are shown separately; successfully parsed alternatives are suggestions only.
@@ -41,20 +41,19 @@ For manual installation, copy `custom_components/smart_house_heating` to your Ho
 
 ## Configure
 
-All integration settings are available through **Settings → Devices & services → Smart house heating → Configure**. The setup groups settings into price source, prices, room/limits, heat sources and schedule. Start without climate mappings to review the plan. Use one entry per room/zone; each thermostat must belong to at most one entry.
+Open **Settings → Devices & services → Smart house heating → Configure**. Everyday settings are **Room temperature**, **Heating sources**, **Energy prices**, **Weekly schedule** and **Heating mode**. Use one entry per room/zone; a thermostat can belong to only one entry.
 
-1. Select **Home Assistant** to reuse existing electricity/gas price sensors, or **EnergyZero** for direct public API retrieval.
-2. With existing entities, explicitly choose the forecast attributes and start/end/value fields. Set conversion factors to **EUR/kWh** for electricity and **EUR/m³** for gas, and confirm whether taxes and supplier fees are included. Apply a surcharge only for costs your input does not already include.
-3. Configure the location, room assumptions, comfort/setback temperatures and minimum/maximum bounds. A fresh Celsius indoor-temperature sensor is required before automatic control can operate.
-4. Enable **Heat pump** and/or **Gas/CV heating**. Set thermal capacity, COP correction and gas-heating efficiency using your device documentation. Entity mapping is optional for advice and required for every enabled source before control can run.
-5. Run **Test mapping**: review the actual state, unit, source age, forecast fields and usable coverage. Repair missing forecasts or incompatible units; confirm taxes/fees yourself.
-6. Add weekly comfort windows using weekday, start-time, end-time and temperature selectors. Edit or remove windows in the same screen, or keep no windows for a constant comfort target. Review the [configuration guide](docs/configuration.md).
+1. Name the zone and choose existing HA prices or EnergyZero.
+2. Select the heating sources and their existing climate entities. Mapping is optional for advice. HA names and registered device models are reused where available.
+3. Choose a room-temperature sensor or a thermostat's measured room temperature, then set comfort and setback. An unambiguous mapped temperature source is suggested; new setback defaults take reported device minima into account.
+4. Choose electricity and gas price sensors and confirm your actual taxes/fees are included. Supported forecasts, intervals and units are detected automatically. A short **Price check** reports usable coverage. Gas is hidden when that source is disabled.
+5. Set weekly comfort periods, then choose Advice or Autonomous heating. Autonomous mode requires permission to start/stop mapped sources and change targets. Saving leaves control off: enable **Autonomous heating control** explicitly when ready. Each new enabled session creates an HA notification.
 
-Choose **Autonomous control and permission** to select **Advice only** or **Autonomous heating**. Autonomous mode requires acknowledgement that mapped sources may be started/stopped and their targets changed. Saving leaves control off; enable it afterwards on the dashboard. Each new enabled session also creates an HA notification. Initial setup and later changes use Home Assistant forms with collapsed device profiles and advanced settings. No configuration-file or JSON editing is required. Add the resulting entities to a dashboard using Home Assistant's card editor.
+A single available HA hourly weather entity is selected during new setup and identified on the room screen. Otherwise Open-Meteo uses the location from HA settings. Change weather, device performance, room estimates, control limits, tariff corrections or a custom price format under **Advanced**. **Input details and checks** holds full timestamps, freshness notes and diagnostics; these no longer fill the normal setup screens. No YAML/JSON editing is required.
 
-The website's Mitsubishi SCM40ZS-W example uses `4.5 kW` thermal capacity and `100%` COP correction; its Intergas 28/24A example uses `90%` efficiency and `9.77 kWh/m³` gas energy content. These remain examples, not detected device specifications. Verify the values in your manufacturer's technical documentation and your gas supplier's information. The setup forms provide short explanations beside the fields; the [configuration guide](docs/configuration.md#heat-sources) explains the metrics.
+Thermal capacity, COP correction and gas efficiency usually are not provided by HA. The website examples remain the initial assumptions: `4.5 kW`, `100%` COP correction, `90%` gas efficiency and `9.77 kWh/m³`. Review **Advanced → Device profile** using your device documentation. Reported device bounds/steps are still checked before control; unreported performance is never presented as detected. Existing custom settings are preserved when ordinary settings are edited. See the [configuration guide](docs/configuration.md).
 
-Review **Test mapping** and **Control readiness** in Configure. Check **Forward plan**, **Plan status**, **Recommended source**, **Control readiness** and **Control status** before enabling the **Autonomous heating control** switch. Turning it off pauses optimization and releases setpoints still owned by this integration. Control always returns to off after restart, reload or configuration changes. Other thermostat schedules or a manual setpoint/mode change pause control; explicitly re-enable it when appropriate.
+Review the plan and control readiness before enabling. Manual target/mode changes pause control. Control stays off after restart, reload or configuration changes.
 
 ## Home Assistant screens and dashboard
 
@@ -66,11 +65,11 @@ The card starts as advice only. Its optional control button must be enabled in t
 
 ## Existing Home Assistant prices
 
-For a forecast with attributes `raw_today` and `raw_tomorrow`, whose entries contain `start`, `end` and `value`, configure those two attribute names and `value` as the price field. Attribute names and formats vary between integrations; inspect your entity under **Developer tools → States** and map the actual fields.
+New setups recognise supported `prices`, `today`/`tomorrow`, and `raw_today`/`raw_tomorrow` record lists, including Tibber `startsAt`/`total` and common `start`/`end`/`price` or `value` formats. Explicit units determine conversion to EUR/kWh or EUR/m³. Units do not establish whether taxes/fees are included; that remains your confirmation.
 
-The default forecast format is a `prices` attribute containing a list of intervals with `start`, `end` and `price` fields. These are fields to select from an existing sensor's data, not a configuration file to create. Enter the matching field names in the integration's price settings.
+Forecast ends remain authoritative. When ends are absent, regular 15/30/60-minute timestamp spacing supplies the interval; missing intervals remain gaps. Unknown units, conflicting series and unrecognised formats require a different sensor or **Advanced → Automatic or custom price format**. The first setup also offers **Custom price format** after an unsuccessful check.
 
-Use a factor of `1` for EUR/kWh, `0.01` for cents/kWh, or `0.001` for EUR/MWh. Offset-aware timestamps are required. If no end field exists, the explicitly configured interval supplies its duration. Clear the forecast-attributes field to use only the sensor's numeric current state; that can produce **at most the current hour**, but the source must provide explicit `valid_from`/`valid_to` or `start`/`end` validity. A 15-minute tariff never becomes an hourly tariff. A complete forward plan requires published future prices. When present, a source `fetched_at` (or its configured equivalent) controls freshness, even if HA has just republished the entity. Without it, the UI warns that `last_reported` cannot establish when the source actually fetched its tariffs. See [all supported formats and freshness behavior](docs/configuration.md).
+Existing explicit mappings are preserved. Choosing a different electricity sensor in the normal price screen opts that selection into recognition. Use Automatic recognition in Advanced to switch an existing mapping explicitly. A source's configured `fetched_at` or equivalent remains authoritative: republishing an old tariff cannot replace its timestamp. Full details are in [configuration and freshness](docs/configuration.md).
 
 ## Safety and limits
 
