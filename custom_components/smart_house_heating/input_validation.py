@@ -403,13 +403,36 @@ def mapping_report(hass, options, now, *, suggestions=True):
     try:
         resolved = resolve_price_options(hass, options)
     except ValueError as err:
-        return {
+        report = {
             "ok": False,
             "issues": [str(err)],
             "warnings": [],
             "suggestions": [],
             "coverage": {"hours": 0, "status": "unrecognised_format"},
         }
+        if suggestions:
+            for state in hass.states.async_all("sensor"):
+                if state.entity_id == options.get("electricity_price_entity_id"):
+                    continue
+                try:
+                    detected = detect_price_mapping(state)
+                    tested = inspect_electricity(state, {**options, **detected}, now)
+                except ValueError:
+                    continue
+                if tested["ok"]:
+                    report["suggestions"].append(
+                        {
+                            "entity_id": state.entity_id,
+                            "coverage_hours": tested["coverage"]["hours"],
+                            "attributes": detected["electricity_price_attributes"],
+                            "start_key": detected["electricity_start_key"],
+                            "end_key": detected["electricity_end_key"],
+                            "value_key": detected["electricity_value_key"],
+                        }
+                    )
+                    if len(report["suggestions"]) >= 5:
+                        break
+        return report
     report = _mapping_report(hass, resolved, now, suggestions=suggestions)
     if resolved is not options:
         report["detected_mapping"] = {

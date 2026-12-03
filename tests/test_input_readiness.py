@@ -455,3 +455,21 @@ async def test_auto_recognition_keeps_explicit_source_timestamp_mapping(home):
         NOW,
     )
     assert not result["ok"] and result["freshness_basis"] == "provider_fetched"
+
+
+async def test_auto_check_suggests_usable_forecast_without_changing_selection(home):
+    home.states.async_set(
+        "sensor.tibber_prices_native",
+        ".25",
+        {
+            "today": records(),
+            "tomorrow": [],
+            "unit_of_measurement": "EUR/kWh",
+            "fetched_at": NOW.isoformat(),
+        },
+    )
+    config = options(price_format="automatic")
+    report = mapping_report(home, config, NOW)
+    assert not report["ok"]
+    assert [s["entity_id"] for s in report["suggestions"]] == ["sensor.tibber_prices_native"]
+    assert config["electricity_price_entity_id"] == "sensor.current_price"
