@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntries, ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from custom_components.smart_house_heating.config_flow import (
+    UI_GROUPS,
     SmartHouseHeatingFlow,
     SmartHouseHeatingOptionsFlow,
     schema,
@@ -79,6 +80,10 @@ def options_flow(hass, data, options=None):
 
 
 async def complete_review(flow, result):
+    if result.get("step_id") == "control":
+        result = await flow.async_step_control(
+            {"control_mode": "advice", "autonomous_confirmed": False}
+        )
     if result.get("step_id") == "test_mapping":
         assert result["data_schema"]({})["action"] == "continue", result["description_placeholders"]
         result = await flow.async_step_test_mapping({"action": "continue"})
@@ -86,6 +91,15 @@ async def complete_review(flow, result):
         result = await flow.async_step_control_readiness(
             {"action": "finish", "save_advisory": True}
         )
+    return result
+
+
+def native_payload(step, values):
+    result = dict(values)
+    for group, names in UI_GROUPS.get(step, {}).items():
+        selected = {name: result.pop(name) for name in names if name in result}
+        if selected:
+            result[group] = selected
     return result
 
 
@@ -101,7 +115,7 @@ async def initial_flow(hass, step_data):
         step = result["step_id"]
         visited.append(step)
         # Submit the real selectors' validated data, including their defaults.
-        payload = result["data_schema"](step_data.get(step, {}))
+        payload = result["data_schema"](native_payload(step, step_data.get(step, {})))
         result = await getattr(flow, f"async_step_{step}")(payload)
     if result["type"] == "menu" and result["step_id"] == "schedule":
         visited.append("schedule")
@@ -484,7 +498,9 @@ async def test_options_can_clear_optional_entity_mapping(flow_hass):
 async def test_profile_model_can_be_changed_or_left_empty_in_ui(flow_hass):
     flow = options_flow(flow_hass, {"price_source": "energyzero"})
     form = await flow.async_step_sources()
-    payload = form["data_schema"]({"heat_pump_model": "Another model", "boiler_model": ""})
+    payload = form["data_schema"](
+        native_payload("sources", {"heat_pump_model": "Another model", "boiler_model": ""})
+    )
     result = await flow.async_step_sources(payload)
     result = await complete_review(flow, result)
     assert result["type"] == "create_entry"
@@ -517,7 +533,7 @@ async def test_read_only_configure_checks_return_without_saving_or_reload(flow_h
 async def test_blocked_controls_require_explicit_advisory_save_and_keep_mapping_repairable(
     flow_hass,
 ):
-    flow = options_flow(flow_hass, ha_prices())
+    flow = options_flow(flow_hass, ha_prices(control_mode="autonomous", autonomous_confirmed=True))
     result = await flow.async_step_room({"target_temperature": 21})
     assert result["step_id"] == "test_mapping"
     result = await flow.async_step_test_mapping({"action": "continue"})
@@ -531,3 +547,21 @@ async def test_blocked_controls_require_explicit_advisory_save_and_keep_mapping_
     await flow.async_step_test_mapping({"action": "continue"})
     saved = await flow.async_step_control_readiness({"action": "finish", "save_advisory": True})
     assert saved["type"] == "create_entry" and "automatic_control" not in saved["data"]
+
+
+async def test_autonomous_permission_screen_requires_ack_and_saves_selection(flow_hass):
+    flow = options_flow(flow_hass, ha_prices())
+    form = await flow.async_step_control()
+    assert form["step_id"] == "control"
+    rejected = await flow.async_step_control(
+        {"control_mode": "autonomous", "autonomous_confirmed": False}
+    )
+    assert rejected["errors"] == {"base": "autonomous_confirmation_required"}
+    mode_field = next(key for key in rejected["data_schema"].schema if key.schema == "control_mode")
+    assert mode_field.default() == "autonomous"
+    accepted = await flow.async_step_control(
+        {"control_mode": "autonomous", "autonomous_confirmed": True}
+    )
+    assert accepted["step_id"] == "test_mapping"
+    saved = await complete_review(flow, accepted)
+    assert saved["data"]["control_mode"] == "autonomous" and saved["data"]["autonomous_confirmed"]

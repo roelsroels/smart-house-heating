@@ -368,6 +368,8 @@ def build_dashboard_attributes(coordinator, *, now: datetime | None = None) -> d
                 "entity_id": _linked_entity(coordinator, "switch", "automatic_control"),
                 "status_entity_id": _linked_entity(coordinator, "sensor", "control_status"),
                 "readiness": readiness,
+                "mode": options.get("control_mode", "advice"),
+                "autonomous_confirmed": options.get("autonomous_confirmed", False),
                 "armed": controller.armed,
                 "status": controller.reason,
                 "recovery_pending": controller.recovery_pending,

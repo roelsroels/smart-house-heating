@@ -3,12 +3,15 @@
 import asyncio
 import logging
 import math
+from collections import deque
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+from homeassistant.components import persistent_notification
 from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import Context, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
@@ -38,12 +41,13 @@ def finite(value):
 
 
 class HAClimateAdapter:
-    """Only bounded set_temperature is exposed to the safety controller."""
+    """Expose supported Heat/Off modes and bounded targets through HA services."""
 
     def __init__(self, hass, store):
         self.hass = hass
         self.store = store
         self.context = None
+        self._command_contexts = deque(maxlen=32)
 
     async def read(self, entity_id):
         return self.snapshot_from_state(entity_id, self.hass.states.get(entity_id))
@@ -58,6 +62,10 @@ class HAClimateAdapter:
         return ClimateSnapshot(
             entity_id=entity_id,
             hvac_mode=state.state,
+            command_owned=self.own_event(state),
+            hvac_modes=tuple(v for v in attributes.get("hvac_modes", ()) if isinstance(v, str))
+            if isinstance(attributes.get("hvac_modes", ()), (list, tuple))
+            else (),
             target_temperature=finite(attributes.get(ATTR_TEMPERATURE)),
             temperature_unit=attributes.get("temperature_unit"),
             min_temperature=finite(attributes.get("min_temp")),
@@ -83,19 +91,61 @@ class HAClimateAdapter:
         # Reject targets the device would silently round. Users can select
         # compatible comfort/setback/schedule values without hidden adjustments.
         step = snapshot.target_step
-        if step is None or step <= 0 or abs(target / step - round(target / step)) > 1e-6:
+        if "target_temp_step" in self.hass.states.get(entity_id).attributes and (
+            step is None or step <= 0 or abs(target / step - round(target / step)) > 1e-6
+        ):
             raise ValueError(
                 "Thermostat temperature step is unknown or incompatible with the target"
             )
+        context = (
+            Context(user_id=self.context.user_id, parent_id=self.context.id)
+            if self.context
+            else Context()
+        )
+        self._command_contexts.append(context.id)
         async with asyncio.timeout(15):
             await self.hass.services.async_call(
                 "climate",
                 "set_temperature",
                 {"entity_id": entity_id, "temperature": target},
                 blocking=True,
-                context=Context(user_id=self.context.user_id, parent_id=self.context.id)
-                if self.context
-                else Context(),
+                context=context,
+            )
+
+    def own_event(self, state):
+        return state is not None and state.context.id in self._command_contexts
+
+    async def write_state(self, entity_id, mode, target):
+        snapshot = await self.read(entity_id)
+        if (
+            not SafeController._snapshot_usable(snapshot, entity_id, allow_off=True)
+            or mode not in snapshot.hvac_modes
+            or mode not in ("heat", "off")
+        ):
+            raise ValueError("Thermostat cannot accept this operating mode")
+        if mode == "heat":
+            if target is None or not snapshot.min_temperature <= target <= snapshot.max_temperature:
+                raise ValueError("Target is outside device limits")
+            step = snapshot.target_step
+            if "target_temp_step" in self.hass.states.get(entity_id).attributes and (
+                step is None or step <= 0 or abs(target / step - round(target / step)) > 1e-6
+            ):
+                raise ValueError("Target does not match the device step")
+            service, data = (
+                "set_temperature",
+                {"entity_id": entity_id, "hvac_mode": "heat", "temperature": target},
+            )
+        else:
+            service, data = "set_hvac_mode", {"entity_id": entity_id, "hvac_mode": "off"}
+        context = (
+            Context(user_id=self.context.user_id, parent_id=self.context.id)
+            if self.context
+            else Context()
+        )
+        self._command_contexts.append(context.id)
+        async with asyncio.timeout(15):
+            await self.hass.services.async_call(
+                "climate", service, data, blocking=True, context=context
             )
 
     async def save_journal(self, journal):
@@ -131,7 +181,10 @@ class HeatingCoordinator(DataUpdateCoordinator):
     async def async_initialize(self):
         journal = await self.store.async_load()
         self.controller = SafeController(
-            self.adapter, journal=journal, min_dwell_seconds=self.options["min_dwell_seconds"]
+            self.adapter,
+            journal=journal,
+            min_dwell_seconds=self.options["min_dwell_seconds"],
+            autonomous=True,
         )
         await self.controller.async_recover()
         # Failed initial data retrieval still exposes a clear advisory status.
@@ -313,7 +366,24 @@ class HeatingCoordinator(DataUpdateCoordinator):
             snapshot = self.adapter.snapshot_from_state(entity_id, event.data.get("new_state"))
             if snapshot is None:
                 snapshot = ClimateSnapshot(entity_id, "unavailable", None, available=False)
-            await self.controller.async_external_change(snapshot, now=datetime.now(UTC))
+            state = event.data.get("new_state")
+            old = event.data.get("old_state")
+            own = self.adapter.own_event(state)
+            changed_control = bool(
+                state
+                and old
+                and (
+                    state.state != old.state
+                    or state.attributes.get(ATTR_TEMPERATURE)
+                    != old.attributes.get(ATTR_TEMPERATURE)
+                )
+            )
+            manual = bool(
+                changed_control and (state.context.user_id or state.context.parent_id) and not own
+            )
+            await self.controller.async_external_change(
+                snapshot, now=datetime.now(UTC), own_command=own, manual_command=manual
+            )
         await self.async_tick()
 
     async def async_tick(self, now=None):
@@ -396,6 +466,13 @@ class HeatingCoordinator(DataUpdateCoordinator):
     async def async_arm(self, context=None):
         if self._closing:
             return
+        if (
+            self.options.get("control_mode") != "autonomous"
+            or self.options.get("autonomous_confirmed") is not True
+        ):
+            raise HomeAssistantError(
+                "Choose Autonomous control in Configure and acknowledge what it can change before enabling it."
+            )
         # Rebuild from current states, then inspect every target without actions.
         async with self._tick_lock:
             await self._rebuild(datetime.now(UTC))
@@ -408,11 +485,19 @@ class HeatingCoordinator(DataUpdateCoordinator):
                 self._publish_plan()
                 return
         self.adapter.context = context
+        was_armed = self.controller.armed
         await self.controller.async_arm()
         if self._closing:
             await self.controller.async_disarm("unloaded")
             return
         await self.async_tick()
+        if self.controller.armed and not was_armed:
+            persistent_notification.async_create(
+                self.hass,
+                f"Autonomous heating is enabled for {self.options['name']}. Smart house heating may start/stop mapped sources and change their targets to follow the plan. Manual changes pause control. Central Gas/CV heating can affect other rooms.",
+                title="Smart house heating — autonomous control",
+                notification_id=f"{DOMAIN}_{self.entry.entry_id}_autonomous",
+            )
 
     async def async_pause(self):
         await self.controller.async_disarm()

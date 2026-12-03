@@ -136,6 +136,16 @@ def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=Fals
         max_temperature=settings.max_temperature,
         max_indoor_age_seconds=options["indoor_max_age_seconds"],
     )
+    autonomous = (
+        options.get("control_mode") == "autonomous" and options.get("autonomous_confirmed") is True
+    )
+    if not autonomous:
+        problems.append(
+            issue(
+                "autonomous_not_configured",
+                "Choose Autonomous control in Configure and acknowledge the on/off and temperature changes before enabling it.",
+            )
+        )
     targets = [("setback", settings.setback_temperature), ("comfort", settings.target_temperature)]
     targets += [
         (f"scheduled target {window.start}–{window.end}", window.temperature)
@@ -157,7 +167,12 @@ def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=Fals
         mapped.add(entity_id)
         snapshot = adapter.snapshot_from_state(entity_id, hass.states.get(entity_id))
         found = climate_issues(
-            snapshot, targets, settings.min_temperature, settings.max_temperature, entity_id
+            snapshot,
+            targets,
+            settings.min_temperature,
+            settings.max_temperature,
+            entity_id,
+            autonomous=True,
         )
         for problem in found:
             problem["message"] = source.name + ": " + problem["message"]
@@ -180,6 +195,11 @@ def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=Fals
             )
         )
     warnings = []
+    for device in snapshots:
+        if device["step"] is None:
+            warnings.append(
+                f"{device['name']} does not report a temperature step. Home Assistant/device validation and state acknowledgements remain in effect."
+            )
     if settings.boiler and settings.boiler.climate_entity_id:
         warnings.append(
             "Central Gas/CV thermostat scope: it may affect other rooms. Verify its heating zone before enabling control."

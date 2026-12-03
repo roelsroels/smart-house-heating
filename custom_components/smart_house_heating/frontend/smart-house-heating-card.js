@@ -8,12 +8,14 @@ const TEXT = {
     readiness: "Control readiness", ready: "Ready for control", blocked: "Control blocked · advice remains available", readinessExpired: "Waiting for a fresh control-readiness check.",
     warnings: "Warnings and weekly schedule", mapping: "Live input checks", gap_today: "There is a gap in today's prices.", forecast_gap: "There is a gap in the published future prices.", tomorrow_not_published: "Tomorrow's prices are not published yet.", readyCoverage: "24 hours of electricity prices available.",
     fetched: "Source fetched", reported: "HA reported", age: "Data age (seconds)", fields: "Forecast fields", usable: "Usable hours", basis: "Freshness basis", schedule: "Full weekly schedule",
+    adviceSetup: "Advice only. Choose Autonomous control in Configure when you want the integration to manage heating.",
+    autonomousNotice: "Autonomous mode may turn mapped heaters on/off and change their targets to follow the plan. Central Gas/CV heating may affect other rooms. Manual changes pause control.",
     now: "Now",
     planning: "Planning", advanced: "Advanced metrics", eyebrow: "Heating plan",
     heading: "The smartest strategy per hour", next: "Next switch in the plan",
     switchTo: "switch to", to: "To", noSwitch: "No source change expected",
     continue: "Continue with", noSwitchReason: "This remains the recommended source within the available plan.",
-    advice: "Advice only · automatic control off", controlled: "Automatic control enabled",
+    advice: "Advice only · automatic control off", controlled: "Autonomous heating enabled",
     dwell: "Automatic control · holding the current source for minimum dwell",
     recovery: "Control paused · setpoint recovery pending", paused: "Automatic control paused",
     planned: "Source changes below are forecast recommendations, not queued device commands.",
@@ -32,7 +34,7 @@ const TEXT = {
     source_profiles: "Heating source profiles", assumptions: "Assumptions and safety limits",
     live: "Current", input: "Your input", calculated: "Calculated", estimated: "Estimated", profile: "Profile", unavailable: "Unavailable",
     noMetrics: "Advanced metrics will appear when the integration provides current inputs.",
-    controlOn: "Enable automatic control", controlOff: "Pause automatic control", controlError: "The control action failed. Check the integration’s control status.",
+    controlOn: "Enable autonomous heating", controlOff: "Pause automatic control", controlError: "The control action failed. Check the integration’s control status.",
     controlMismatch: "The selected switch does not belong to this plan. Select the integration’s own automatic-control switch.",
     disabled: "Disabled", enabled: "Enabled", modelHelp: "Example profile. Check your device documentation and installer’s figures.",
     planSensor: "Forward plan sensor", title: "Title (optional)", showControl: "Show the automatic-control switch",
@@ -50,12 +52,14 @@ const TEXT = {
     readiness: "Gereedheid voor regeling", ready: "Gereed voor regeling", blocked: "Regeling geblokkeerd · advies blijft beschikbaar", readinessExpired: "Wachten op een actuele controle voor regeling.",
     warnings: "Waarschuwingen en weekschema", mapping: "Controle actuele invoer", gap_today: "Er ontbreken prijzen in de planning van vandaag.", forecast_gap: "Er ontbreken gepubliceerde toekomstige prijzen.", tomorrow_not_published: "De prijzen voor morgen zijn nog niet gepubliceerd.", readyCoverage: "24 uur aan stroomprijzen beschikbaar.",
     fetched: "Opgehaald door bron", reported: "Gemeld door HA", age: "Ouderdom gegevens (seconden)", fields: "Prognosevelden", usable: "Bruikbare uren", basis: "Basis voor ouderdom", schedule: "Volledig weekschema",
+    adviceSetup: "Alleen advies. Kies Autonome regeling in Configureren wanneer de integratie de verwarming mag beheren.",
+    autonomousNotice: "Autonome regeling mag gekoppelde verwarmingen aan/uit zetten en doeltemperaturen aanpassen volgens de planning. Centrale Gas/CV heating kan andere kamers beïnvloeden. Handmatige wijzigingen pauzeren de regeling.",
     now: "Nu",
     planning: "Planning", advanced: "Geavanceerde meetwaarden", eyebrow: "Verwarmingsplanning",
     heading: "De slimste strategie per uur", next: "Volgend schakelmoment in het plan",
     switchTo: "overschakelen op", to: "Naar", noSwitch: "Geen wissel verwacht",
     continue: "Blijf op", noSwitchReason: "Binnen de beschikbare planning blijft dit de aanbevolen warmtebron.",
-    advice: "Alleen advies · automatische regeling uit", controlled: "Automatische regeling ingeschakeld",
+    advice: "Alleen advies · automatische regeling uit", controlled: "Autonome verwarming ingeschakeld",
     dwell: "Automatische regeling · huidige bron blijft aan voor de minimale schakeltijd",
     recovery: "Regeling gepauzeerd · herstel van temperaturen in behandeling", paused: "Automatische regeling gepauzeerd",
     planned: "De schakelmomenten hieronder zijn voorspelde adviezen, geen ingeplande apparaatopdrachten.",
@@ -74,7 +78,7 @@ const TEXT = {
     source_profiles: "Verwarmingsprofielen", assumptions: "Aannames en veiligheidsgrenzen",
     live: "Actueel", input: "Jouw invoer", calculated: "Berekend", estimated: "Geschat", profile: "Profiel", unavailable: "Niet beschikbaar",
     noMetrics: "Geavanceerde meetwaarden verschijnen zodra de integratie actuele invoer levert.",
-    controlOn: "Automatische regeling inschakelen", controlOff: "Automatische regeling pauzeren", controlError: "De regelactie is mislukt. Controleer de regelstatus van de integratie.",
+    controlOn: "Autonome verwarming inschakelen", controlOff: "Automatische regeling pauzeren", controlError: "De regelactie is mislukt. Controleer de regelstatus van de integratie.",
     controlMismatch: "De gekozen schakelaar hoort niet bij dit plan. Kies de eigen regelschakelaar van de integratie.",
     disabled: "Uitgeschakeld", enabled: "Ingeschakeld", modelHelp: "Voorbeeldprofiel. Controleer de apparaatdocumentatie en installatiegegevens.",
     planSensor: "Forward plan-sensor", title: "Titel (optioneel)", showControl: "Toon de schakelaar voor automatische regeling",
@@ -132,6 +136,7 @@ function fill(template, values) { return template.replace(/\{([a-z]+)\}/g, (_, k
 
 /** Fail closed: never present an old plan or a gap as a current recommendation. */
 export function controlReady(attributes, now = Date.now()) {
+  if (attributes?.control?.mode !== "autonomous" || attributes?.control?.autonomous_confirmed !== true) return false;
   const report = attributes?.control?.readiness;
   return report?.ready === true && Array.isArray(report.issues) && report.issues.length === 0
     && Number.isFinite(timestamp(report.checked_at)) && timestamp(report.checked_at) <= now + 5000
@@ -268,11 +273,12 @@ export class SmartHouseHeatingCard extends HTMLElement {
     if (focus) this.shadowRoot.querySelector(`[data-focus="${focus}"]`)?.focus({ preventScroll: true });
   }
   _readiness(attributes, text) {
+    if (attributes.control?.mode === "advice") return `<section class="readiness"><p>${text.adviceSetup}</p></section>`;
     const report = attributes.control?.readiness, fresh = controlReady(attributes);
     const issues = Array.isArray(report?.issues) ? report.issues.slice(0, 100) : [];
     const warnings = Array.isArray(report?.warnings) ? report.warnings.slice(0, 40) : [];
     const list = issues.map((item) => `<li>${escapeHTML(item?.message || "")}</li>`).join("");
-    return `<section class="readiness" aria-label="${text.readiness}"><strong>${text.readiness}: ${fresh ? text.ready : text.blocked}</strong>${list ? `<ul>${list}</ul>` : !fresh ? `<p>${text.readinessExpired}</p>` : ""}<details><summary>${text.warnings}</summary>${warnings.map((item) => `<p>${escapeHTML(item)}</p>`).join("")}${report?.schedule_summary ? `<p class="weekly">${escapeHTML(report.schedule_summary)}</p>` : ""}</details></section>`;
+    return `<section class="readiness" aria-label="${text.readiness}"><strong>${text.readiness}: ${fresh ? text.ready : text.blocked}</strong>${attributes.control?.mode === "autonomous" ? `<p class="note">${text.autonomousNotice}</p>` : ""}${list ? `<ul>${list}</ul>` : !fresh ? `<p>${text.readinessExpired}</p>` : ""}<details><summary>${text.warnings}</summary>${warnings.map((item) => `<p>${escapeHTML(item)}</p>`).join("")}${report?.schedule_summary ? `<p class="weekly">${escapeHTML(report.schedule_summary)}</p>` : ""}</details></section>`;
   }
   _inputChecks(attrs, text) {
     const report = attrs.input_validation;

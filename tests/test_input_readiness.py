@@ -31,6 +31,8 @@ HOUR = NOW.replace(minute=0)
 def options(**changes):
     return validate_config(
         {
+            "control_mode": "autonomous",
+            "autonomous_confirmed": True,
             "electricity_price_entity_id": "sensor.current_price",
             "gas_price_entity_id": "sensor.gas",
             "prices_all_in_confirmed": True,
@@ -74,6 +76,7 @@ async def home(tmp_path):
             "heat",
             {
                 "temperature": 20,
+                "hvac_modes": ["heat", "off"],
                 "min_temp": 5,
                 "max_temp": 30,
                 "target_temp_step": 0.5,
@@ -241,10 +244,9 @@ async def test_readiness_lists_all_reported_failures_without_services(home):
     assert not report["ready"]
     messages = "\n".join(i["message"] for i in report["issues"])
     assert "setback 16" in messages and "18–30" in messages
-    assert "climate.nest is off" in messages and "300-second" in messages
+    assert "climate.nest is off" not in messages and "300-second" in messages
     assert {i["code"] for i in report["issues"]} >= {
         "entity_temperature_limits",
-        "unsafe_entity",
         "stale_indoor_temperature",
     }
     calls.assert_not_awaited()
@@ -345,9 +347,13 @@ async def test_missing_or_invalid_thermostat_step_prevents_readiness(home, step)
         attrs["target_temp_step"] = step
     home.states.async_set(state.entity_id, state.state, attrs)
     report = control_readiness(home, options(), now=NOW, prices_fresh=True)
-    assert not report["ready"] and any(
-        i["code"] == "entity_temperature_step" for i in report["issues"]
-    )
+    if step is None:
+        assert report["ready"]
+        assert any("does not report a temperature step" in w for w in report["warnings"])
+    else:
+        assert not report["ready"] and any(
+            i["code"] == "entity_temperature_step" for i in report["issues"]
+        )
 
 
 async def test_republished_gas_uses_actual_fetch_age(home):

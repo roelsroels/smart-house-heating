@@ -13,7 +13,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class AutomaticControlSwitch(CoordinatorEntity, SwitchEntity):
     _attr_has_entity_name = True
-    _attr_name = "Automatic heating control"
+    _attr_name = "Autonomous heating control"
     _attr_icon = "mdi:thermostat-auto"
 
     def __init__(self, coordinator):

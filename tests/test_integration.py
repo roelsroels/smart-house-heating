@@ -43,6 +43,7 @@ async def environment(tmp_path):
             "heat",
             {
                 "temperature": target,
+                "hvac_modes": ["heat", "off"],
                 "min_temp": 5,
                 "target_temp_step": 0.5,
                 "max_temp": 35,
@@ -57,15 +58,25 @@ async def environment(tmp_path):
         state = hass.states.get(call.data["entity_id"])
         hass.states.async_set(
             state.entity_id,
-            state.state,
+            call.data.get("hvac_mode", state.state),
             {**state.attributes, "temperature": call.data["temperature"]},
             context=call.context,
         )
 
+    async def set_hvac_mode(call):
+        commands.append(call)
+        state = hass.states.get(call.data["entity_id"])
+        hass.states.async_set(
+            state.entity_id, call.data["hvac_mode"], dict(state.attributes), context=call.context
+        )
+
     hass.services.async_register("climate", "set_temperature", set_temperature)
+    hass.services.async_register("climate", "set_hvac_mode", set_hvac_mode)
     options = validate_config(
         {
             "name": "Test zone",
+            "control_mode": "autonomous",
+            "autonomous_confirmed": True,
             "electricity_price_entity_id": "sensor.electricity",
             "gas_price_entity_id": "sensor.gas",
             "prices_all_in_confirmed": True,
@@ -130,16 +141,15 @@ async def test_setup_is_advisory_and_exposes_existing_ha_prices(environment):
     )
 
 
-async def test_arm_only_calls_set_temperature_then_restores(environment):
+async def test_arm_switches_sources_then_restores(environment):
     hass, coordinator, commands, store, _ = environment
     await coordinator.async_arm(Context(user_id="example-user"))
     assert coordinator.controller.armed
-    assert {(call.data["entity_id"], call.data["temperature"]) for call in commands} == {
-        ("climate.hp", 20),
-        ("climate.boiler", 16),
-    }
+    assert [(c.service, dict(c.data)) for c in commands] == [
+        ("set_hvac_mode", {"entity_id": "climate.boiler", "hvac_mode": "off"}),
+        ("set_temperature", {"entity_id": "climate.hp", "hvac_mode": "heat", "temperature": 20}),
+    ]
     assert all(call.context.user_id == "example-user" for call in commands)
-    assert all(set(call.data) == {"entity_id", "temperature"} for call in commands)
     store.async_save.assert_awaited()
     await coordinator.async_pause()
     assert not coordinator.controller.armed
@@ -311,7 +321,7 @@ async def test_live_readiness_and_enable_refuse_all_reported_blockers_without_wr
     await coordinator.async_tick(now)
     assert coordinator.plan.slots  # Advice still works; control is a separate decision.
     report = coordinator.readiness(now)
-    assert not report["ready"] and len(report["issues"]) >= 3
+    assert not report["ready"] and len(report["issues"]) >= 2
     assert HeatingSensor(coordinator, "control_readiness").native_value == "blocked"
     assert not HeatingSensor(coordinator, "plan_hours").extra_state_attributes["control"][
         "readiness"
@@ -617,3 +627,53 @@ async def test_minute_supervision_does_not_postpone_provider_poll_or_retry(envir
                 assert coordinator._unsub_refresh.__self__.when() == deadline
     finally:
         unsubscribe()
+
+
+async def test_autonomous_starts_from_off_and_manual_off_pauses(environment):
+    hass, coordinator, commands, _, _ = environment
+    for entity_id in ("climate.hp", "climate.boiler"):
+        state = hass.states.get(entity_id)
+        hass.states.async_set(entity_id, "off", {**state.attributes, "temperature": None})
+    coordinator.async_start()
+    with patch(
+        "custom_components.smart_house_heating.coordinator.persistent_notification.async_create"
+    ) as notice:
+        await coordinator.async_arm(Context(user_id="operator"))
+        await hass.async_block_till_done()
+        assert coordinator.controller.armed
+        assert hass.states.get("climate.hp").state == "heat"
+        assert hass.states.get("climate.hp").attributes["temperature"] == 20
+        assert hass.states.get("climate.boiler").state == "off"
+        notice.assert_called_once()
+    # Room readings can retain a user context; they are not a manual control change.
+    state = hass.states.get("climate.hp")
+    hass.states.async_set(
+        state.entity_id,
+        state.state,
+        {**state.attributes, "current_temperature": 19.7},
+        context=Context(user_id="operator"),
+    )
+    await hass.async_block_till_done()
+    assert coordinator.controller.armed
+    state = hass.states.get("climate.hp")
+    hass.states.async_set(
+        state.entity_id,
+        "off",
+        {**state.attributes, "temperature": None},
+        context=Context(user_id="operator"),
+    )
+    await hass.async_block_till_done()
+    assert not coordinator.controller.armed
+    assert coordinator.controller.reason == "manual_override"
+    assert hass.states.get("climate.hp").state == "off"
+    assert not any(c.data.get("entity_id") == "climate.boiler" for c in commands)
+
+
+async def test_autonomous_cannot_be_enabled_without_configuration_acknowledgement(environment):
+    from homeassistant.exceptions import HomeAssistantError
+
+    _, coordinator, commands, _, _ = environment
+    coordinator.options["autonomous_confirmed"] = False
+    with pytest.raises(HomeAssistantError, match="acknowledge"):
+        await coordinator.async_arm()
+    assert not coordinator.controller.armed and not commands

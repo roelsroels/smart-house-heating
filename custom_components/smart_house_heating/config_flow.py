@@ -9,6 +9,7 @@ from typing import Any
 import probatio as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section as flow_section
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN
@@ -35,6 +36,15 @@ def validate_config(data: dict[str, Any]) -> dict[str, Any]:
     normalized = {**DEFAULTS, **data}
     if not isinstance(normalized["name"], str) or not normalized["name"].strip():
         raise ValueError("Name must not be empty")
+    if normalized["control_mode"] not in ("advice", "autonomous") or not isinstance(
+        normalized["autonomous_confirmed"], bool
+    ):
+        raise ValueError("Invalid run level")
+    if (
+        normalized["control_mode"] == "autonomous"
+        and normalized["autonomous_confirmed"] is not True
+    ):
+        raise ValueError("Acknowledge autonomous mode changes")
     settings = Settings.from_mapping(normalized)
     # Round-trip model validation is also used during integration setup.
     normalized.update(settings.to_mapping())
@@ -162,6 +172,16 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
             add(key, number(low, high, step))
         add("indoor_temperature_entity_id", entity("sensor"), True)
         add("indoor_max_age_seconds", number(30, 3600, 1))
+    elif section == "control":
+        add(
+            "control_mode",
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=["advice", "autonomous"], mode="list", translation_key="control_mode"
+                )
+            ),
+        )
+        add("autonomous_confirmed", bool)
     elif section == "sources":
         add("heat_pump_enabled", bool)
         add("heat_pump_name", str)
@@ -176,6 +196,69 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
         add("boiler_efficiency", number(0.1, 1.0, 0.01))
         add("gas_energy_kwh_m3", number(1, 20, 0.01))
         add("min_dwell_seconds", number(60, 7200, 1))
+    return vol.Schema(fields)
+
+
+UI_GROUPS = {
+    "sources": {
+        "heat_pump_profile": [
+            "heat_pump_name",
+            "heat_pump_model",
+            "heat_pump_capacity_kw",
+            "cop_correction",
+        ],
+        "gas_profile": ["boiler_name", "boiler_model", "boiler_efficiency", "gas_energy_kwh_m3"],
+        "switching": ["min_dwell_seconds"],
+    },
+    "room": {
+        "safety": ["min_temperature", "max_temperature", "indoor_max_age_seconds"],
+        "room_estimate": [
+            "latitude",
+            "longitude",
+            "room_area_m2",
+            "heat_loss_w_m2",
+            "inside_temperature",
+        ],
+    },
+    "prices": {
+        "forecast_format": [
+            "electricity_price_attributes",
+            "electricity_start_key",
+            "electricity_end_key",
+            "electricity_value_key",
+            "electricity_interval_minutes",
+            "electricity_price_factor",
+            "gas_price_factor",
+            "electricity_fetched_at_attribute",
+            "gas_fetched_at_attribute",
+        ],
+        "tariff_details": [
+            "electricity_surcharge",
+            "gas_surcharge",
+            "max_data_age_minutes",
+            "max_gas_carry_hours",
+        ],
+    },
+}
+
+
+def flat_input(values):
+    result = dict(values)
+    for groups in UI_GROUPS.values():
+        for name in groups:
+            if name in result:
+                result.update(result.pop(name))
+    return result
+
+
+def ui_schema(name, values):
+    fields = dict(schema(name, values).schema)
+    for group, names in UI_GROUPS.get(name, {}).items():
+        selected = {key: fields.pop(key) for key in list(fields) if str(key.schema) in names}
+        if selected:
+            fields[vol.Required(group, default={})] = flow_section(
+                vol.Schema(selected), {"collapsed": True}
+            )
     return vol.Schema(fields)
 
 
@@ -246,6 +329,25 @@ class MappingReadinessFlowMixin:
             errors={},
         )
 
+    async def async_step_control(self, user_input=None):
+        data = getattr(self, "_review_data", None) or self._schedule_context()
+        errors = {}
+        if user_input is not None:
+            data = {**data, **user_input}
+            try:
+                data = validate_config(data)
+            except ValueError, TypeError, KeyError:
+                errors["base"] = "autonomous_confirmation_required"
+            else:
+                self._read_only_check = False
+                self._review_data = data
+                self._pending_update(data)
+                self._mapping_next = "readiness"
+                return await self.async_step_test_mapping()
+        return self.async_show_form(
+            step_id="control", data_schema=schema("control", data), errors=errors
+        )
+
     def _pending_update(self, data):
         if hasattr(self, "_data"):
             self._data.update(data)
@@ -273,31 +375,48 @@ class MappingReadinessFlowMixin:
                 self._read_only_check = False
                 self._review_data = None
                 return await self.async_step_init()
-            if report["ok"] and (ready["ready"] or user_input.get("save_advisory") is True):
+            if report["ok"] and (
+                data.get("control_mode", "advice") == "advice"
+                or ready["ready"]
+                or user_input.get("save_advisory") is True
+            ):
                 return self.async_create_entry(title=self._schedule_entry_title(data), data=data)
+        advice = data.get("control_mode", "advice") == "advice"
         results = [
-            "Local controls are ready. Fresh price/weather coverage will be checked again before enabling control."
+            "**Advice only — heating control is off.** You can save and view the plan."
+            if advice
+            else "**Local controls are ready.** Fresh price/weather coverage will be checked again before enabling control."
             if ready["ready"]
-            else "Control blocked; advisory mode remains available."
+            else "**Control blocked; advisory mode remains available.**"
         ]
-        results += [problem["message"] for problem in ready["issues"]]
-        results += ["Warning: " + warning for warning in ready["warnings"]]
+        problems = [
+            problem["message"]
+            for problem in ready["issues"]
+            if not advice or problem["code"] != "autonomous_not_configured"
+        ]
+        if problems:
+            results += [
+                "**Before autonomous heating can run:**",
+                "\n".join(f"- {p}" for p in problems),
+            ]
+        if ready["warnings"]:
+            results += ["**Things to check:**", "\n".join(f"- {w}" for w in ready["warnings"])]
         if not report["ok"]:
             results += report["issues"] + [
                 "Return to Test mapping and edit the price mapping before saving."
             ]
+        fields = {
+            vol.Required("action", default="finish"): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=["finish", "test_mapping"], translation_key="readiness_action"
+                )
+            ),
+        }
+        if not advice and not ready["ready"] and not getattr(self, "_read_only_check", False):
+            fields[vol.Optional("save_advisory", default=False)] = bool
         return self.async_show_form(
             step_id="control_readiness",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("action", default="finish"): selector.SelectSelector(
-                        selector.SelectSelectorConfig(
-                            options=["finish", "test_mapping"], translation_key="readiness_action"
-                        )
-                    ),
-                    vol.Optional("save_advisory", default=False): bool,
-                }
-            ),
+            data_schema=vol.Schema(fields),
             description_placeholders={
                 "results": "\n\n".join(results),
                 "schedule": ready["schedule_summary"],
@@ -490,7 +609,7 @@ class ScheduleFlowMixin(MappingReadinessFlowMixin):
         self._read_only_check = False
         self._review_data = data
         self._mapping_next = "readiness"
-        return await self.async_step_test_mapping()
+        return await self.async_step_control()
 
 
 class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
@@ -533,6 +652,7 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
     async def _step(self, section, following, user_input):
         errors = {}
         if user_input is not None:
+            user_input = flat_input(user_input)
             self._data.update(user_input)
             try:
                 if section == "user" and (
@@ -556,7 +676,7 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
                     return await self.async_step_test_mapping()
                 return await getattr(self, f"async_step_{following}")()
         return self.async_show_form(
-            step_id=section, data_schema=schema(section, self._data), errors=errors
+            step_id=section, data_schema=ui_schema(section, self._data), errors=errors
         )
 
 
@@ -578,6 +698,7 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
                 "room",
                 "sources",
                 "schedule",
+                "control",
                 "test_mapping",
                 "control_readiness",
             ],
@@ -605,6 +726,7 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
         values = {**self.config_entry.data, **self.config_entry.options, **self._pending}
         errors = {}
         if user_input is not None:
+            user_input = flat_input(user_input)
             self._read_only_check = False
             if section == "user":
                 if (
@@ -614,7 +736,7 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
                 ):
                     return self.async_show_form(
                         step_id=section,
-                        data_schema=schema(section, {**values, **user_input}),
+                        data_schema=ui_schema(section, {**values, **user_input}),
                         errors={"base": "invalid_configuration"},
                     )
                 self._pending.update(user_input)
@@ -648,5 +770,5 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
                 self._mapping_next = "readiness"
                 return await self.async_step_test_mapping()
         return self.async_show_form(
-            step_id=section, data_schema=schema(section, values), errors=errors
+            step_id=section, data_schema=ui_schema(section, values), errors=errors
         )

@@ -55,7 +55,7 @@ def input_issues(
     return problems
 
 
-def climate_issues(snapshot, targets, minimum, maximum, entity_id):
+def climate_issues(snapshot, targets, minimum, maximum, entity_id, *, autonomous=False):
     """Validate all requested targets, without changing mode or temperature."""
     problems = []
     if snapshot is None or not snapshot.available:
@@ -70,7 +70,15 @@ def climate_issues(snapshot, targets, minimum, maximum, entity_id):
         problems.append(
             issue("unsafe_entity", f"{entity_id} must expose Celsius temperatures.", entity_id)
         )
-    if snapshot.hvac_mode != "heat":
+    if autonomous and not {"heat", "off"} <= set(snapshot.hvac_modes):
+        problems.append(
+            issue(
+                "unsupported_modes",
+                f"{entity_id} must report support for Heat and Off for autonomous control.",
+                entity_id,
+            )
+        )
+    if snapshot.hvac_mode not in (("heat", "off") if autonomous else ("heat",)):
         problems.append(
             issue(
                 "unsafe_entity",
@@ -78,10 +86,7 @@ def climate_issues(snapshot, targets, minimum, maximum, entity_id):
                 entity_id,
             )
         )
-    if not all(
-        finite(v)
-        for v in (snapshot.min_temperature, snapshot.max_temperature, snapshot.target_temperature)
-    ):
+    if not all(finite(v) for v in (snapshot.min_temperature, snapshot.max_temperature)):
         return problems + [
             issue(
                 "unsafe_entity",
@@ -89,7 +94,15 @@ def climate_issues(snapshot, targets, minimum, maximum, entity_id):
                 entity_id,
             )
         ]
-    if (
+    if snapshot.hvac_mode != "off" and not finite(snapshot.target_temperature):
+        return problems + [
+            issue(
+                "missing_target",
+                f"{entity_id} must report its current target while heating.",
+                entity_id,
+            )
+        ]
+    if snapshot.hvac_mode != "off" and (
         not snapshot.min_temperature <= snapshot.target_temperature <= snapshot.max_temperature
         or not minimum <= snapshot.target_temperature <= maximum
     ):
@@ -114,7 +127,7 @@ def climate_issues(snapshot, targets, minimum, maximum, entity_id):
                 )
             )
         step = getattr(snapshot, "target_step", None)
-        if (
+        if step is not None and (
             not finite(step)
             or step <= 0
             or (finite(target) and abs(target / step - round(target / step)) > 1e-6)
