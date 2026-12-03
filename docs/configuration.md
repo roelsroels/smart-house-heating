@@ -60,6 +60,12 @@ You may explicitly **Save for advice while control is blocked** after price mapp
 
 The dashboard shows readiness and all blockers before Enable, even when advisory planning works. Readiness expires after at most 60 seconds or at the indoor age deadline. Both the button and backend recheck before enabling; a stale/missing readiness result disables Enable while Pause remains available. The **Control readiness** sensor exposes the same report. Central Gas/CV thermostat scope and explicit loaded automations that can turn mapped entities off appear as separate warnings. Inspection cannot resolve device/area targets, templates, scripts or external device schedules; review these yourself. No automation or thermostat mode is changed by a check.
 
+## Startup and automatic recovery
+
+Input entities may become ready after Smart house heating starts. Successful weather retrieval is retained independently, and late price values rebuild the plan automatically. The integration checks inputs again when Home Assistant finishes starting, covering changes that happened before its listeners were attached. Missing or invalid inputs still block a usable plan and control; no remembered plan or invented tariff is substituted.
+
+Provider failures retry after 30 seconds, then 60, 120, 240 and at most 300 seconds. A successful provider refresh restores normal polling every 15 minutes. Minute supervision and entity-state updates never reset that provider deadline. Closing/reloading the integration removes pending startup listeners; results from an already running fetch are ignored after unload. Data recovery leaves automatic control off after restart.
+
 ## Direct EnergyZero prices
 
 Choose `energyzero` to retrieve EnergyZero's `all_in_with_vat` series from its public price endpoint. Electricity uses quarter-hour intervals; gas uses gas-day intervals. The endpoint returns surrounding days, including tomorrow after publication. Only the explicitly all-in VAT-inclusive series is accepted; no wholesale series is substituted on failure.

@@ -11,6 +11,7 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import Context, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
@@ -124,6 +125,8 @@ class HeatingCoordinator(DataUpdateCoordinator):
         self._unsubscribers = []
         self._tick_lock = asyncio.Lock()
         self._closing = False
+        self._provider_failures = 0
+        self._provider_error = None
 
     async def async_initialize(self):
         journal = await self.store.async_load()
@@ -152,6 +155,18 @@ class HeatingCoordinator(DataUpdateCoordinator):
             self._unsubscribers.append(
                 async_track_state_change_event(self.hass, watched, self.async_state_changed)
             )
+        # Inputs can become ready between the initial refresh and listener
+        # attachment. Re-read them after HA finishes loading all integrations.
+        self._unsubscribers.append(async_at_started(self.hass, self._async_started))
+
+    async def _async_started(self, _hass):
+        if self._closing:
+            return
+        await self.async_tick()
+        if not self._closing and self._provider_failures:
+            # A network/provider failure during early boot gets another chance
+            # once HA is running. The coordinator coalesces refresh requests.
+            await self.async_request_refresh()
 
     @property
     def mapped_entities(self):
@@ -216,15 +231,38 @@ class HeatingCoordinator(DataUpdateCoordinator):
         try:
             if self.options["price_source"] == "energyzero":
                 forecast = await async_fetch_forecast(self.session, self.settings, now)
+                if (
+                    not forecast.weather
+                    or self.settings.heat_pump
+                    and not forecast.electricity
+                    or self.settings.boiler
+                    and not forecast.gas
+                ):
+                    raise ValueError("Provider forecast has no data for an enabled source")
             else:
                 weather = await fetch_weather(self.session, self.settings, now)
-                forecast = self._local_forecast(now, weather, now)
+                if not weather:
+                    raise ValueError("Weather provider returned no forecast intervals")
+                # Weather and mapped prices are independent inputs. Keep a
+                # successful weather fetch even when price entities are still
+                # unavailable; _rebuild reads those entities independently.
+                forecast = replace(self.forecast, weather=tuple(weather), weather_fetched_at=now)
             if self._closing:
                 return self.plan
             self.forecast = forecast
+            self._provider_failures = 0
+            self._provider_error = None
+            self.update_interval = timedelta(minutes=15)
             self.last_error = None
         except (ValueError, TypeError, KeyError, TimeoutError, OSError) as err:
-            self.last_error = type(err).__name__
+            if self._closing:
+                return self.plan
+            self._provider_error = type(err).__name__
+            self.last_error = self._provider_error
+            self._provider_failures = min(self._provider_failures + 1, 5)
+            self.update_interval = timedelta(
+                seconds=min(30 * 2 ** (self._provider_failures - 1), 300)
+            )
             _LOGGER.debug("Price/weather update failed: %s", err)
         if self._closing:
             return self.plan
@@ -237,6 +275,8 @@ class HeatingCoordinator(DataUpdateCoordinator):
                 self.forecast = self._local_forecast(
                     now, self.forecast.weather, self.forecast.weather_fetched_at
                 )
+                if self.last_error == "invalid_local_prices":
+                    self.last_error = self._provider_error
             except ValueError, TypeError, KeyError:
                 self.forecast = replace(self.forecast, electricity=(), gas=())
                 self.last_error = "invalid_local_prices"
@@ -289,7 +329,19 @@ class HeatingCoordinator(DataUpdateCoordinator):
                     await self.controller.async_recover(now=now)
             else:
                 await self._control(now)
-            self.async_set_updated_data(self.plan)
+            self._publish_plan()
+
+    @callback
+    def _publish_plan(self):
+        """Publish local changes without postponing the provider refresh.
+
+        DataUpdateCoordinator.async_set_updated_data resets its polling timer.
+        Calling it on every minute/entity event would keep moving the remote
+        refresh into the future, including the retries after a startup failure.
+        """
+        if not self._closing:
+            self.data = self.plan
+            self.async_update_listeners()
 
     def readiness(self, now=None):
         now = now or datetime.now(UTC)
@@ -353,7 +405,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
                     await self.controller.async_disarm(ready["issues"][0]["code"])
                 else:
                     self.controller.reason = ready["issues"][0]["code"]
-                self.async_set_updated_data(self.plan)
+                self._publish_plan()
                 return
         self.adapter.context = context
         await self.controller.async_arm()
@@ -365,7 +417,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
     async def async_pause(self):
         await self.controller.async_disarm()
         if not self._closing:
-            self.async_set_updated_data(self.plan)
+            self._publish_plan()
 
     async def async_close(self):
         self._closing = True
