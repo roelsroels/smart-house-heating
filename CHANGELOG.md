@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — Current-time marker
+
+- Add a contrasting Now/Nu time marker at the exact current position in the planning bar, including the displayed local time.
+- Move the marker with the existing 30-second refresh, preserve hour selection, and hide it when the plan is stale or uncovered. Position uses elapsed time across midnight and DST changes.
+- Refresh the bundled card URL for the new version. Restart Home Assistant and refresh the browser/app after updating.
+
 ## 0.3.0 — Verify inputs and control readiness
 
 - Add read-only Test mapping to setup and Configure: show actual values, units, fetch/report ages, forecast fields, usable coverage and parsed suggestions without changing entity selections.

@@ -1,7 +1,7 @@
 """Integration constants."""
 
 DOMAIN = "smart_house_heating"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 PLATFORMS = ["sensor", "switch"]
 DEFAULTS = {
     "name": "Smart house heating",

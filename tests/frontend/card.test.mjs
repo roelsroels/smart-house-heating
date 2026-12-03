@@ -24,7 +24,7 @@ globalThis.document = { createElement: (name) => ({ localName: name }) };
 if (!globalThis.CustomEvent) globalThis.CustomEvent = class { constructor(type, options) { this.type = type; Object.assign(this, options); } };
 
 const {
-  normalizePlan, buildSwitches, switchReason, escapeHTML, validateCardConfig,
+  normalizePlan, currentTimePosition, buildSwitches, switchReason, escapeHTML, validateCardConfig,
   SmartHouseHeatingCard, SmartHouseHeatingCardEditor,
 } = await import("../../custom_components/smart_house_heating/frontend/smart-house-heating-card.js");
 
@@ -351,4 +351,37 @@ test("planning differentiates a gap today from unpublished tomorrow", () => {
   assert.match(card.shadowRoot.innerHTML, /gap in today's prices/); assert.doesNotMatch(card.shadowRoot.innerHTML, /plan grows when tomorrow/);
   plan.attributes.input_validation.coverage.status = "tomorrow_not_published"; card._render();
   assert.match(card.shadowRoot.innerHTML, /Tomorrow's prices are not published yet/);
+});
+
+
+test("current-time position follows elapsed coverage through DST and excludes uncovered times", () => {
+  const slots = [{ start: "2026-10-25T02:00:00+02:00", end: "2026-10-25T03:00:00+01:00" }];
+  assert.equal(currentTimePosition(slots, Date.parse("2026-10-25T02:30:00+02:00")), 25);
+  assert.equal(currentTimePosition(slots, Date.parse("2026-10-25T02:30:00+01:00")), 75);
+  assert.equal(currentTimePosition(slots, Date.parse(slots[0].start)), 0);
+  assert.equal(currentTimePosition(slots, Date.parse(slots[0].end)), null);
+  assert.equal(currentTimePosition(slots, Date.parse(slots[0].start) - 1), null);
+  assert.equal(currentTimePosition([], Date.now()), null);
+});
+
+test("Now marker moves without HA updates, uses local time and disappears with an expired plan", () => {
+  const originalNow = Date.now;
+  let now = Date.parse("2026-12-03T08:45:00Z");
+  Date.now = () => now;
+  try {
+    const plan = fixture(now, Array(24).fill("hp"));
+    const { card, calls } = controlCard({ plan });
+    assert.match(card.shadowRoot.innerHTML, /--now-position:3\.125000%/);
+    assert.match(card.shadowRoot.innerHTML, /Now 09:45/);
+    assert.match(card.shadowRoot.innerHTML, /datetime="2026-12-03T08:45:00\.000Z"/);
+    now += 30000; card._render();
+    assert.match(card.shadowRoot.innerHTML, /--now-position:3\.159722%/);
+    card.hass = { ...card.hass, language: "nl" };
+    assert.match(card.shadowRoot.innerHTML, /Nu 09:45/);
+    assert.deepEqual(calls, []);
+    const short = controlCard({ plan: fixture(now, ["hp"]) });
+    assert.match(short.card.shadowRoot.innerHTML, /class="now-marker at-end"/);
+    now = Date.parse("2026-12-03T09:00:00Z"); card._render();
+    assert.doesNotMatch(card.shadowRoot.innerHTML, /class="now-marker"/);
+  } finally { Date.now = originalNow; }
 });
