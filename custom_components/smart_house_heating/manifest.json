@@ -1,14 +1,23 @@
 {
   "domain": "smart_house_heating",
   "name": "Smart house heating",
-  "categories": ["climate.thermostats_heating", "energy.energy_prices"],
-  "codeowners": ["@roelsroels"],
+  "categories": [
+    "climate.thermostats_heating",
+    "energy.energy_prices"
+  ],
+  "codeowners": [
+    "@roelsroels"
+  ],
   "config_flow": true,
-  "dependencies": ["frontend", "http"],
+  "dependencies": [
+    "frontend",
+    "http",
+    "persistent_notification"
+  ],
   "documentation": "https://github.com/roelsroels/smart-house-heating",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/roelsroels/smart-house-heating/issues",
   "requirements": [],
-  "version": "0.3.2"
+  "version": "0.4.0"
 }

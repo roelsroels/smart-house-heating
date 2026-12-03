@@ -1,7 +1,7 @@
 """Conservative, Home Assistant independent thermostat setpoint controller.
 
-This module never changes HVAC modes. An adapter may implement ``write`` only
-with ``climate.set_temperature``. Arming is intentionally held in memory only.
+Autonomous mode owns heat/off modes and bounded temperature targets.
+Arming is intentionally held in memory only.
 The journal is written before a command so a restart can release owned targets.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -29,6 +29,8 @@ class ClimateSnapshot:
     max_temperature: float = 35.0
     available: bool = True
     target_step: float | None = None
+    hvac_modes: tuple[str, ...] = ()
+    command_owned: bool = False
 
 
 class ClimateAdapter(Protocol):
@@ -40,17 +42,23 @@ class ClimateAdapter(Protocol):
     async def write(self, entity_id: str, target_temperature: float) -> None:
         """Set only this climate entity's temperature; raise on failure."""
 
+    async def write_state(self, entity_id: str, mode: str, target: float | None) -> None:
+        """Set Heat with a bounded target, or Off; raise on failure."""
+
     async def save_journal(self, journal: dict[str, Any]) -> None:
         """Durably store the ownership journal, before returning."""
 
 
 @dataclass
 class _OwnedTarget:
-    original: float
-    last: float
-    previous: float
+    original: float | None
+    last: float | None
+    previous: float | None
     pending_until: datetime
     restoring: bool = False
+    original_mode: str = "heat"
+    last_mode: str = "heat"
+    previous_mode: str = "heat"
 
 
 def _finite(value: Any) -> bool:
@@ -81,8 +89,10 @@ class SafeController:
         *,
         min_dwell_seconds: float = 900,
         acknowledgement_seconds: float = 30,
+        autonomous: bool = False,
     ) -> None:
         self.adapter = adapter
+        self.autonomous = autonomous
         self.armed = False
         self.reason = "advisory"
         self.last_error: str | None = None
@@ -103,8 +113,12 @@ class SafeController:
     @property
     def journal(self) -> dict[str, Any]:
         """Return JSON-serializable recovery data, never an armed flag."""
+        mode_journal = self.autonomous or any(
+            item.original_mode != "heat" or item.last_mode != "heat" or item.previous_mode != "heat"
+            for item in self._owned.values()
+        )
         return {
-            "version": 1,
+            "version": 2 if mode_journal else 1,
             "owned": {
                 entity_id: {
                     "original": item.original,
@@ -112,6 +126,15 @@ class SafeController:
                     "previous": item.previous,
                     "pending_until": item.pending_until.isoformat(),
                     "restoring": item.restoring,
+                    **(
+                        {
+                            "original_mode": item.original_mode,
+                            "last_mode": item.last_mode,
+                            "previous_mode": item.previous_mode,
+                        }
+                        if mode_journal
+                        else {}
+                    ),
                 }
                 for entity_id, item in self._owned.items()
             },
@@ -124,13 +147,17 @@ class SafeController:
 
     def _load_journal(self, journal: dict[str, Any]) -> None:
         """Reject corrupt data instead of treating arbitrary data as commands."""
-        if journal.get("version") != 1 or not isinstance(journal.get("owned"), dict):
+        if journal.get("version") not in (1, 2) or not isinstance(journal.get("owned"), dict):
             raise ValueError("Unsupported or invalid controller journal")
         for entity_id, raw in journal["owned"].items():
             if not self._entity_id_valid(entity_id) or not isinstance(raw, dict):
                 raise ValueError("Invalid journal entity")
-            if not all(_finite(raw.get(key)) for key in ("original", "last", "previous")):
-                raise ValueError("Invalid journal temperature")
+            modes = [raw.get(f"{key}_mode", "heat") for key in ("original", "last", "previous")]
+            for key, mode in zip(("original", "last", "previous"), modes, strict=True):
+                if mode not in ("heat", "off") or not (
+                    _finite(raw.get(key)) or mode == "off" and raw.get(key) is None
+                ):
+                    raise ValueError("Invalid journal temperature or mode")
             try:
                 pending_until = datetime.fromisoformat(raw["pending_until"])
             except (KeyError, TypeError, ValueError) as err:
@@ -140,11 +167,12 @@ class SafeController:
             if not isinstance(raw.get("restoring", False), bool):
                 raise ValueError("Invalid journal recovery state")
             self._owned[entity_id] = _OwnedTarget(
-                float(raw["original"]),
-                float(raw["last"]),
-                float(raw["previous"]),
+                raw["original"],
+                raw["last"],
+                raw["previous"],
                 pending_until,
                 raw.get("restoring", False),
+                *modes,
             )
         if self._owned:
             self.reason = "restart_recovery"
@@ -194,33 +222,64 @@ class SafeController:
         self._observed.clear()
         await self._restore(now)
 
+    @staticmethod
+    def _state_matches(snapshot, mode, target):
+        return snapshot.hvac_mode == mode and (
+            mode == "off" or _same(snapshot.target_temperature, target)
+        )
+
     def _expected(self, snapshot: ClimateSnapshot, item: _OwnedTarget, now: datetime) -> bool:
         return (
-            (item.restoring and _same(snapshot.target_temperature, item.original))
-            or _same(snapshot.target_temperature, item.last)
-            or (now <= item.pending_until and _same(snapshot.target_temperature, item.previous))
+            (snapshot.command_owned and snapshot.hvac_mode in (item.last_mode, item.previous_mode))
+            or (
+                now <= item.pending_until
+                and item.previous_mode == "off"
+                and item.last_mode == "heat"
+                and snapshot.hvac_mode == "heat"
+                and _finite(snapshot.target_temperature)
+            )
+            or (item.restoring and self._state_matches(snapshot, item.original_mode, item.original))
+            or self._state_matches(snapshot, item.last_mode, item.last)
+            or (
+                now <= item.pending_until
+                and self._state_matches(snapshot, item.previous_mode, item.previous)
+            )
         )
 
     async def async_external_change(
-        self, snapshot: ClimateSnapshot, *, now: datetime | None = None
+        self,
+        snapshot: ClimateSnapshot,
+        *,
+        now: datetime | None = None,
+        own_command: bool = False,
+        manual_command: bool = False,
     ) -> None:
         """Yield immediately to changed targets or modes on owned thermostats."""
         instant = now or datetime.now(UTC)
         async with self._lock:
             item = self._owned.get(snapshot.entity_id)
+            if item and own_command and instant <= item.pending_until:
+                return
+            if item and manual_command:
+                await self._forget(snapshot.entity_id)
+                await self._disarm("manual_override", instant)
+                return
             if item is None:
+                if manual_command and self.armed and snapshot.entity_id in self._observed:
+                    await self._disarm("manual_override", instant)
+                    return
                 previous = self._observed.get(snapshot.entity_id)
                 if self.armed and previous is not None:
                     if not snapshot.available:
                         await self._disarm("entity_unavailable", instant)
-                    elif snapshot.hvac_mode != previous.hvac_mode or not _same(
-                        snapshot.target_temperature, previous.target_temperature
+                    elif not self._state_matches(
+                        snapshot, previous.hvac_mode, previous.target_temperature
                     ):
                         await self._disarm("manual_override", instant)
                 return
             if not snapshot.available:
                 await self._disarm("entity_unavailable", instant)
-            elif snapshot.hvac_mode != "heat" or not self._expected(snapshot, item, instant):
+            elif not self._expected(snapshot, item, instant):
                 # This entity belongs to its new controller/user. Other entities
                 # can still be released, but never overwrite this one.
                 self.armed = False
@@ -247,8 +306,8 @@ class SafeController:
     ) -> None:
         """Validate inputs, then apply a plan through existing thermostats.
 
-        Every snapshot must already be in heat mode. A schedule with no selected
-        source applies setback immediately; dwell never extends a heat schedule.
+        Autonomous mode can start an Off source and stops non-selected sources.
+        Legacy setpoint-only mode requires Heat and uses setback for other sources.
         A floor/ceiling breach yields to original thermostat settings. This is
         not an independent frost or over-temperature protection device.
         """
@@ -305,7 +364,9 @@ class SafeController:
             try:
                 for entity_id in mapped_entities:
                     snapshot = await self.adapter.read(entity_id)
-                    if snapshot is None or not self._snapshot_usable(snapshot, entity_id):
+                    if snapshot is None or not self._snapshot_usable(
+                        snapshot, entity_id, allow_off=self.autonomous
+                    ):
                         await self._disarm("unsafe_entity", now)
                         return
                     item = self._owned.get(entity_id)
@@ -313,11 +374,20 @@ class SafeController:
                         await self._forget(entity_id)
                         await self._disarm("manual_override", now)
                         return
+                    if (
+                        item
+                        and now > item.pending_until
+                        and not self._state_matches(snapshot, item.last_mode, item.last)
+                    ):
+                        await self._disarm("command_not_acknowledged", now)
+                        return
                     previous = self._observed.get(entity_id)
                     if (
                         item is None
                         and previous is not None
-                        and not _same(snapshot.target_temperature, previous.target_temperature)
+                        and not self._state_matches(
+                            snapshot, previous.hvac_mode, previous.target_temperature
+                        )
                     ):
                         await self._disarm("manual_override", now)
                         return
@@ -327,6 +397,7 @@ class SafeController:
                         min_temperature,
                         max_temperature,
                         entity_id,
+                        autonomous=self.autonomous,
                     )
                     if problems:
                         await self._disarm(problems[0]["code"], now)
@@ -349,45 +420,79 @@ class SafeController:
                     self._last_switch = now
                 changes = []
                 for entity_id, snapshot in snapshots.items():
-                    target = target_temperature if entity_id in selection else setback_temperature
+                    mode = "heat" if not self.autonomous or entity_id in selection else "off"
+                    target = (
+                        (target_temperature if entity_id in selection else setback_temperature)
+                        if mode == "heat"
+                        else None
+                    )
                     item = self._owned.get(entity_id)
-                    if item and _same(item.last, target):
+                    if (
+                        item
+                        and item.last_mode == mode
+                        and (mode == "off" or _same(item.last, target))
+                    ):
                         continue
-                    if _same(snapshot.target_temperature, target):
+                    if self._state_matches(snapshot, mode, target):
                         continue
-                    changes.append((entity_id, snapshot, target))
-                # Lower old sources before raising the next one.
-                changes.sort(key=lambda change: change[2] > change[1].target_temperature)
-                for entity_id, snapshot, target in changes:
-                    await self._write(entity_id, snapshot, float(target), now)
+                    changes.append((entity_id, snapshot, target, mode))
+                # Stop the previous source before starting the next one.
+                changes.sort(
+                    key=lambda change: (
+                        change[3] != "off",
+                        change[2] is not None
+                        and _finite(change[1].target_temperature)
+                        and change[2] > change[1].target_temperature,
+                    )
+                )
+                for entity_id, snapshot, target, mode in changes:
+                    await self._write(entity_id, snapshot, target, now, mode=mode)
                 self.reason = "minimum_dwell" if held_for_dwell else "controlled"
             except Exception as err:  # Device and persistence errors are fail-safe events.
                 self.last_error = type(err).__name__
                 await self._disarm("control_error", now)
 
     @staticmethod
-    def _snapshot_usable(snapshot: ClimateSnapshot | None, entity_id: str) -> bool:
+    def _snapshot_usable(
+        snapshot: ClimateSnapshot | None, entity_id: str, *, allow_off=False
+    ) -> bool:
         return (
             snapshot is not None
             and snapshot.entity_id == entity_id
             and snapshot.available
-            and snapshot.hvac_mode == "heat"
+            and (snapshot.hvac_mode == "heat" or allow_off and snapshot.hvac_mode == "off")
             and snapshot.temperature_unit == "°C"
-            and _finite(snapshot.target_temperature)
             and _finite(snapshot.min_temperature)
             and _finite(snapshot.max_temperature)
-            and snapshot.min_temperature <= snapshot.target_temperature <= snapshot.max_temperature
+            and snapshot.min_temperature < snapshot.max_temperature
+            and (
+                allow_off
+                and snapshot.hvac_mode == "off"
+                or _finite(snapshot.target_temperature)
+                and snapshot.min_temperature
+                <= snapshot.target_temperature
+                <= snapshot.max_temperature
+            )
         )
 
     async def _write(
-        self, entity_id: str, snapshot: ClimateSnapshot, target: float, now: datetime
+        self,
+        entity_id: str,
+        snapshot: ClimateSnapshot,
+        target: float | None,
+        now: datetime,
+        *,
+        mode="heat",
     ) -> None:
         old = self._owned.get(entity_id)
         self._owned[entity_id] = _OwnedTarget(
-            original=old.original if old else float(snapshot.target_temperature),
+            original=old.original if old else snapshot.target_temperature,
             last=target,
-            previous=float(snapshot.target_temperature),
+            previous=snapshot.target_temperature,
             pending_until=now + self._acknowledgement,
+            original_mode=old.original_mode if old else snapshot.hvac_mode,
+            last_mode=mode,
+            previous_mode=snapshot.hvac_mode,
         )
         try:
             await self.adapter.save_journal(self.journal)
@@ -400,12 +505,15 @@ class SafeController:
         # Storage may await disk I/O. Recheck before writing so a user change
         # during that wait is never overwritten by the planned command.
         current = await self.adapter.read(entity_id)
-        if not self._snapshot_usable(current, entity_id) or not _same(
-            current.target_temperature, snapshot.target_temperature
-        ):
+        if not self._snapshot_usable(
+            current, entity_id, allow_off=self.autonomous
+        ) or not self._state_matches(current, snapshot.hvac_mode, snapshot.target_temperature):
             await self._forget(entity_id)
             raise RuntimeError("Thermostat changed before the command")
-        await self.adapter.write(entity_id, target)
+        if self.autonomous:
+            await self.adapter.write_state(entity_id, mode, target)
+        else:
+            await self.adapter.write(entity_id, target)
 
     async def _forget(self, entity_id: str) -> None:
         item = self._owned.pop(entity_id)
@@ -422,6 +530,13 @@ class SafeController:
             try:
                 snapshot = await self.adapter.read(entity_id)
                 if snapshot is None or not snapshot.available:
+                    continue
+                if (
+                    item.original_mode != "heat"
+                    or item.last_mode != "heat"
+                    or item.previous_mode != "heat"
+                ):
+                    await self._restore_modes(entity_id, item, snapshot, now)
                     continue
                 if snapshot.hvac_mode != "heat" or snapshot.temperature_unit != "°C":
                     await self._forget(entity_id)
@@ -477,3 +592,44 @@ class SafeController:
                 self.last_error = type(err).__name__
                 # Never discard the durable journal after an uncertain command.
                 # A subsequent disarmed cycle or restart can retry recovery.
+
+    async def _restore_modes(self, entity_id, item, snapshot, now):
+        if snapshot.temperature_unit != "°C" or snapshot.hvac_mode not in ("heat", "off"):
+            await self._forget(entity_id)
+            return
+        if self._state_matches(snapshot, item.original_mode, item.original):
+            if (
+                not item.restoring
+                and now <= item.pending_until
+                and not self._state_matches(snapshot, item.last_mode, item.last)
+            ):
+                return
+            await self._forget(entity_id)
+            return
+        if not self._expected(snapshot, item, now):
+            await self._forget(entity_id)
+            return
+        if item.restoring and now <= item.pending_until:
+            return
+        if item.original_mode == "heat" and (
+            not _finite(item.original)
+            or not _finite(snapshot.min_temperature)
+            or not _finite(snapshot.max_temperature)
+            or not snapshot.min_temperature <= item.original <= snapshot.max_temperature
+        ):
+            return
+        restoring = replace(item, restoring=True, pending_until=now + self._acknowledgement)
+        self._owned[entity_id] = restoring
+        try:
+            await self.adapter.save_journal(self.journal)
+        except Exception:
+            self._owned[entity_id] = item
+            raise
+        item = restoring
+        current = await self.adapter.read(entity_id)
+        if current is None or not self._expected(current, item, now):
+            return
+        await self.adapter.write_state(entity_id, item.original_mode, item.original)
+        confirmed = await self.adapter.read(entity_id)
+        if confirmed and self._state_matches(confirmed, item.original_mode, item.original):
+            await self._forget(entity_id)

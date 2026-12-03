@@ -467,7 +467,7 @@ def test_expected_delayed_acknowledgement_is_not_manual_override():
 @pytest.mark.parametrize(
     "journal",
     [
-        {"version": 2, "owned": {}},
+        {"version": 99, "owned": {}},
         {"version": 1, "owned": {"switch.heater": {}}},
         {"version": 1, "owned": {"climate.a": {"original": float("nan")}}},
     ],
@@ -475,3 +475,117 @@ def test_expected_delayed_acknowledgement_is_not_manual_override():
 def test_corrupt_journal_never_becomes_control(journal):
     with pytest.raises(ValueError):
         SafeController(FakeAdapter(), journal)
+
+
+class AutonomousAdapter(FakeAdapter):
+    def __init__(self):
+        super().__init__()
+        self.mode_writes = []
+        self.states = {
+            key: replace(
+                value, hvac_mode="off", target_temperature=None, hvac_modes=("heat", "off")
+            )
+            for key, value in self.states.items()
+        }
+
+    async def write_state(self, entity_id, mode, target):
+        assert entity_id in self.persisted["owned"]
+        self.mode_writes.append((entity_id, mode, target))
+        if entity_id in self.fail_writes:
+            raise RuntimeError("synthetic mode error")
+        if self.acknowledge:
+            self.states[entity_id] = replace(
+                self.states[entity_id],
+                hvac_mode=mode,
+                target_temperature=target,
+                command_owned=True,
+            )
+
+
+def test_autonomous_starts_off_source_and_stops_previous_before_switching():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        controller = SafeController(adapter, autonomous=True)
+        await controller.async_arm()
+        await controller.async_cycle(**cycle_values())
+        assert adapter.mode_writes == [("climate.heat_pump", "heat", 21)]
+        assert controller.journal["version"] == 2
+        assert controller.journal["owned"]["climate.heat_pump"]["original_mode"] == "off"
+        later = NOW + timedelta(minutes=16)
+        await controller.async_cycle(
+            **cycle_values(now=later, indoor_updated_at=later, selected_entities=["climate.boiler"])
+        )
+        assert adapter.mode_writes[-2:] == [
+            ("climate.heat_pump", "off", None),
+            ("climate.boiler", "heat", 21),
+        ]
+        assert controller.armed
+
+    run(scenario)
+
+
+def test_autonomous_pause_and_restart_restore_original_modes_and_active_targets():
+    async def scenario():
+        for restart in (False, True):
+            adapter = AutonomousAdapter()
+            adapter.states["climate.boiler"] = replace(
+                adapter.states["climate.boiler"], hvac_mode="heat", target_temperature=19
+            )
+            controller = SafeController(adapter, autonomous=True)
+            await controller.async_arm()
+            await controller.async_cycle(**cycle_values())
+            if restart:
+                controller = SafeController(adapter, journal=controller.journal, autonomous=True)
+                await controller.async_recover(now=NOW + timedelta(seconds=31))
+            else:
+                await controller.async_disarm(now=NOW)
+            assert not controller.armed
+            assert adapter.states["climate.heat_pump"].hvac_mode == "off"
+            assert adapter.states["climate.boiler"].hvac_mode == "heat"
+            assert adapter.states["climate.boiler"].target_temperature == 19
+            assert not controller.recovery_pending
+
+    run(scenario)
+
+
+def test_autonomous_hybrid_and_manual_off_preserve_user_change():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        controller = SafeController(adapter, autonomous=True)
+        await controller.async_arm()
+        await controller.async_cycle(**cycle_values(selected_entities=list(adapter.states)))
+        assert all(state.hvac_mode == "heat" for state in adapter.states.values())
+        manual = replace(
+            adapter.states["climate.heat_pump"],
+            hvac_mode="off",
+            target_temperature=None,
+            command_owned=False,
+        )
+        adapter.states[manual.entity_id] = manual
+        await controller.async_external_change(manual, now=NOW, manual_command=True)
+        assert not controller.armed and controller.reason == "manual_override"
+        assert all(state.hvac_mode == "off" for state in adapter.states.values())
+
+    run(scenario)
+
+
+def test_autonomous_accepts_optional_step_but_requires_reported_bounds_and_modes():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        adapter.states["climate.heat_pump"] = replace(
+            adapter.states["climate.heat_pump"], target_step=None
+        )
+        controller = SafeController(adapter, autonomous=True)
+        await controller.async_arm()
+        await controller.async_cycle(**cycle_values())
+        assert controller.armed
+        await controller.async_disarm(now=NOW)
+        adapter.states["climate.heat_pump"] = replace(
+            adapter.states["climate.heat_pump"], min_temperature=None
+        )
+        await controller.async_arm()
+        before = len(adapter.mode_writes)
+        await controller.async_cycle(**cycle_values())
+        assert not controller.armed and len(adapter.mode_writes) == before
+
+    run(scenario)

@@ -8,11 +8,13 @@ The read-only **Control readiness** report uses the same room and thermostat pre
 
 ## Commands
 
-The sole supported control action is `climate.set_temperature` on explicitly mapped entities. The integration does not change an entity's HVAC mode, turn a source on/off, operate relays or scripts, set equipment safety limits, alter another integration's configuration, or write Home Assistant's existing schedules.
+Autonomous mode uses Home Assistant's `climate.set_temperature` with Heat mode for selected sources, and `climate.set_hvac_mode` with Off for non-selected sources. Every enabled source must explicitly report support for Heat/Off and a single Celsius temperature target. Existing devices may start from Off; missing off-state target temperatures do not block activation. Temperature bounds must still be reported. Other modes such as Cool/Auto are not taken over automatically.
 
-Before a control cycle can write, every enabled source must have its own available Celsius climate entity already in `heat` mode, with support for a single target temperature. Current targets, scheduled targets and setback must be compatible with the configured and device bounds. Every weekly target is checked, including overnight/weekend setback, before arming and on supervision. A device must report a valid target step that supports the requested values; targets are not silently rounded. Unsupported mappings keep control off.
+The UI defaults to Advice only. Users select Autonomous heating and acknowledge its permissions in Configure before the session switch can enable it. The dashboard shows an on/off/target warning and HA creates a notification when a new autonomous session is enabled. Upgrading an existing installation does not silently grant the new permission.
 
-The recommended source receives the current schedule target. Unselected sources receive setback. A hybrid recommendation applies the target to both thermostats and does not guarantee a particular power split. Thermostats and their equipment continue to decide whether to heat. Setback is not an off command: an unselected source may heat below setback. A heat pump's configured capacity is a planning assumption, not a device limit imposed by this integration.
+Selected sources receive the schedule target. Non-selected sources are switched Off. Hybrid selects both sources; their thermostats still determine actual heat delivery. Outside comfort windows, the selected source uses setback. Targets must match reported bounds and, when provided, step size. A missing optional step is a warning, not proof of an invalid target; requested device changes are supervised and unacknowledged commands pause control.
+
+The controller records original modes and active setpoints before commands. Pause, data failure or restart conditionally restores these where ownership remains clear. An originally Off source returns to Off; its hidden/off-state temperature is not fabricated. Raw relays, device limits and existing hardware protection are never bypassed. A failed or delayed network command can leave a device retaining its last state; check the device if recovery remains pending.
 
 Choose mappings whose thermostat scope matches the configured room or zone. A central Gas/CV heating thermostat may affect other rooms. The integration does not infer hydraulic zones, shared plant behavior or downstream thermostat relationships, and cannot guarantee isolation of other rooms.
 
@@ -24,7 +26,7 @@ The integration disarms and attempts conditional restoration when:
 
 - The current price/weather plan is missing, malformed, uncovered or older than the configured maximum age.
 - The indoor sensor is missing, nonnumeric, not Celsius, too old, or outside the configured room bounds. A room reading at the maximum is a limit breach; the minimum itself is allowed.
-- A mapped thermostat is removed, unavailable, unsupported, outside valid limits or changed out of heat mode.
+- A mapped thermostat is removed, unavailable, unsupported, outside valid limits or changed manually by another controller.
 - A person or another automation changes a controlled thermostat target or mode.
 - A device action or local journal save fails.
 - The user turns the control switch off, or the integration unloads/reloads.

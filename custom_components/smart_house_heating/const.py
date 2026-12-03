@@ -1,9 +1,11 @@
 """Integration constants."""
 
 DOMAIN = "smart_house_heating"
-VERSION = "0.3.2"
+VERSION = "0.4.0"
 PLATFORMS = ["sensor", "switch"]
 DEFAULTS = {
+    "control_mode": "advice",
+    "autonomous_confirmed": False,
     "name": "Smart house heating",
     "price_source": "home_assistant",
     "electricity_price_attributes": "prices",

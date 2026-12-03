@@ -54,11 +54,19 @@ Setup and every saved Configure change pass through **Test mapping**. It reads t
 
 Coverage is separate from freshness: **stale data** describes the source's age; **gap today** describes missing current-day hourly coverage; **tomorrow not published** means complete consecutive coverage reaches the next local midnight without any later prices. A hole followed by future prices is a forecast gap, not an unpublished day. Missing tomorrow alone does not prevent advice or current-hour control. Published tomorrow data extends the plan automatically, up to 24 consecutive real hours.
 
-**Control readiness** inspects current indoor data and all mapped thermostats without services, journal writes or heating commands. It lists every blocker together: for example Airco minimum 18 °C against setback 16 °C, Nest off, and an indoor reading older than 300 seconds. Every comfort, setback and weekly target is checked against every enabled thermostat's range and reported temperature step. Missing step information also blocks control; no rounding or capability assumptions are made. The full weekly preview includes overnight, uncovered daytime and weekend setback periods, and periods crossing midnight.
+**Control readiness** inspects current indoor data and all mapped thermostats without services, journal writes or heating commands. It lists every blocker together: for example Airco minimum 18 °C against setback 16 °C, Nest off, and an indoor reading older than 300 seconds. Every comfort, setback and weekly target is checked against each thermostat’s range and its temperature step when one is reported. Missing optional step information is shown as a warning. The full weekly preview includes overnight, uncovered daytime and weekend setback periods, and periods crossing midnight.
 
 You may explicitly **Save for advice while control is blocked** after price mapping passes. Control remains off. The Configure menu also offers read-only Test mapping and Control readiness checks; returning from those does not save options or reload the integration. A loaded entry's readiness includes its current price/weather plan; setup checks local mappings and explains that fresh provider coverage must be established after setup.
 
 The dashboard shows readiness and all blockers before Enable, even when advisory planning works. Readiness expires after at most 60 seconds or at the indoor age deadline. Both the button and backend recheck before enabling; a stale/missing readiness result disables Enable while Pause remains available. The **Control readiness** sensor exposes the same report. Central Gas/CV thermostat scope and explicit loaded automations that can turn mapped entities off appear as separate warnings. Inspection cannot resolve device/area targets, templates, scripts or external device schedules; review these yourself. No automation or thermostat mode is changed by a check.
+
+## Autonomous control and permission
+
+Choose **Configure → Autonomous control and permission**. The two visible run levels are **Advice only** and **Autonomous heating**. Read the short permission notice and acknowledge on/off and target-temperature changes to select Autonomous. Saving grants permission but does not enable the session switch. Enable it afterwards in the dashboard or through the integration's switch in HA; an HA notification confirms the new session. Restart/reload returns to Advice (control off).
+
+Map climate entities directly. They must report Heat and Off support, single-target capability, Celsius units and temperature bounds. An Off device can be started without a reported off-state target. The selected source is put into Heat mode at the scheduled target; other sources are put into Off mode, with the old source stopped before the new one starts. Hybrid selects both. Manual changes pause control, including conflicting HA automations. On pause, previous modes and active targets are restored only while ownership can still be established. Missing optional step metadata no longer blocks otherwise valid devices.
+
+Configuration forms keep entity selection and comfort settings visible, with device profiles, forecast formats, room estimates and safety limits in named collapsible sections. No YAML/JSON or action scripts are required.
 
 ## Startup and automatic recovery
 
@@ -106,7 +114,7 @@ Enable **Heat pump** and/or **Gas/CV heating** for each room entry. At least one
 | Gas energy content | `9.77 kWh/m³` |
 | Minimum source dwell | `900` seconds |
 
-All enabled sources need distinct supported climate mappings for control. Reusing an entity across entries is rejected. Devices must already be in heat mode, support a single target-temperature action, and expose Celsius temperatures and valid ranges. Devices that require scripts, switches, HVAC-mode changes, dual setpoint ranges, or Fahrenheit are outside the MVP.
+All enabled sources need distinct supported climate mappings for control. Reusing an entity across entries is rejected. Devices must report support for Heat and Off, a single Celsius temperature target, and valid temperature ranges. An Off device does not need to expose its hidden target. Devices that require scripts, raw switches, dual setpoint ranges, or Fahrenheit are outside this release.
 
 Map only thermostats whose scope matches the configured room or zone. A central Gas/CV heating thermostat can affect other rooms; this integration cannot infer that relationship or isolate those rooms for you.
 
@@ -157,7 +165,7 @@ Add the card entirely through Home Assistant's dashboard editor:
 1. Open a dashboard and choose **Edit dashboard → Add card**.
 2. Select **Smart house heating** in the community/custom card picker.
 3. Use its visual editor to select the zone's **Forward plan** sensor and, optionally, a title.
-4. Leave the control button hidden for advice only. Enable it only if you want to operate this zone's existing Automatic heating control switch. A different zone's or raw heating-device switch is refused.
+4. Leave the control button hidden for advice only. Enable it only if you want to operate this zone's Autonomous heating control switch (previously Automatic heating control). A different zone's or raw heating-device switch is refused.
 5. Save the card and dashboard.
 
 No separate card download, resource editing, YAML or JSON is required. Existing dashboard contents are never changed automatically. For a wide website-style view, use the dashboard's layout settings to give the card more horizontal space. The card also reflows on mobile, and each hour can be selected to inspect its details.

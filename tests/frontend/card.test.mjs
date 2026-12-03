@@ -37,7 +37,7 @@ function fixture(now = Date.now(), strategies = ["hp", "gas", "hp"]) {
       generated_at: new Date(now).toISOString(), data_valid_until: new Date(start + 3600000).toISOString(),
       source_names: { hp: "Heat pump (Airco)", gas: "Gas/CV heating" }, timezone: "Europe/Amsterdam",
       source_profiles: { hp: { capacity_kw: 4.5 } }, max_data_age_minutes: 60,
-      control: { readiness: { ready: true, issues: [], warnings: [], checked_at: new Date(now).toISOString(), expires_at: new Date(now + 60000).toISOString() }, entity_id: "switch.living_room_automatic_heating_control", status: "advisory", armed: false, recovery_pending: false },
+      control: { mode: "autonomous", autonomous_confirmed: true, readiness: { ready: true, issues: [], warnings: [], checked_at: new Date(now).toISOString(), expires_at: new Date(now + 60000).toISOString() }, entity_id: "switch.living_room_automatic_heating_control", status: "advisory", armed: false, recovery_pending: false },
       slots: strategies.map((strategy, index) => ({
         start: new Date(start + index * 3600000).toISOString(), end: new Date(start + (index + 1) * 3600000).toISOString(),
         strategy, electricity_price: [0.20, 0.90, 0.30][index % 3], gas_price: 1.20,
@@ -224,6 +224,19 @@ test("rendering and editing never enable control or issue a device command", () 
 test("only an explicit click may call the plan-linked controller switch", async () => {
   const { card, calls } = controlCard(); await card._toggleControl();
   assert.deepEqual(calls, [["switch", "turn_on", { entity_id: "switch.living_room_automatic_heating_control" }]]);
+});
+
+test("autonomous permissions are visible and advice or missing consent cannot enable control", async () => {
+  const { card, calls, plan } = controlCard();
+  assert.match(card.shadowRoot.innerHTML, /may turn mapped heaters on\/off/);
+  plan.attributes.control.autonomous_confirmed = false;
+  await card._toggleControl();
+  assert.deepEqual(calls, []);
+  plan.attributes.control.mode = "advice";
+  card._render();
+  assert.match(card.shadowRoot.innerHTML, /Advice only\. Choose Autonomous control in Configure/);
+  await card._toggleControl();
+  assert.deepEqual(calls, []);
 });
 
 test("an arbitrary switch cannot bypass the integration controller", async () => {

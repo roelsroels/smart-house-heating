@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — Autonomous heating and guided configuration
+
+- Add an explicit Autonomous heating run level: start selected mapped climate entities from Off, set the scheduled temperature, and stop non-selected sources. Use declared Heat/Off capabilities and preserve source dwell.
+- Require UI acknowledgement before granting on/off/target permission. Show the warning beside Enable and create an HA notification for each newly enabled session; restart/reload never rearms control.
+- Journal modes as well as targets, recover previous states conditionally, and preserve manual overrides and existing thermostat protections. Existing setpoint journals remain readable.
+- Treat a missing optional temperature step as a warning instead of an incompatibility.
+- Group native configuration into clear source selectors, collapsed device/advanced profiles and a dedicated run-level screen, with English/Dutch labels.
+
+After updating and restarting, open **Configure → Autonomous control and permission** and choose the intended run level. Existing installations remain in Advice until permission is explicitly granted. No live heating settings are modified by development or tests.
+
 ## 0.3.2 — Recover automatically after startup
 
 - Keep successfully fetched weather independently when mapped price entities are not ready during startup. Rebuild and publish the plan when those entities become available.
