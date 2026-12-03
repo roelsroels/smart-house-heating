@@ -379,6 +379,8 @@ test("Now marker moves without HA updates, uses local time and disappears with a
     card.hass = { ...card.hass, language: "nl" };
     assert.match(card.shadowRoot.innerHTML, /Nu 09:45/);
     assert.deepEqual(calls, []);
+    const short = controlCard({ plan: fixture(now, ["hp"]) });
+    assert.match(short.card.shadowRoot.innerHTML, /class="now-marker at-end"/);
     now = Date.parse("2026-12-03T09:00:00Z"); card._render();
     assert.doesNotMatch(card.shadowRoot.innerHTML, /class="now-marker"/);
   } finally { Date.now = originalNow; }
