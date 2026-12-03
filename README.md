@@ -11,6 +11,33 @@ Compare electricity and gas heat costs, see a rolling heating plan, and optional
 
 **This MVP starts in advisory mode. Installing or configuring it does not enable automatic heating control.** The integration does not discover or assume any heating-device interface. Keep your existing thermostat and equipment safety settings in place.
 
+## Screenshots
+
+The actual 0.5.0 interface in a local Home Assistant demo, using simulated prices and temperatures. Click an image to view it at full size.
+
+**Planning dashboard** — the 24-hour source plan, current-time marker and explanations for upcoming switches.
+
+[![Planning dashboard with the current-time marker, blue heat-pump periods, orange Gas/CV heating periods and upcoming source changes](docs/screenshots/planning.png)](docs/screenshots/planning.png)
+
+**Simple configuration** — choose existing price and temperature entities, then set comfort and setback.
+
+<table>
+  <tr><th>Energy prices</th><th>Room temperature</th></tr>
+  <tr>
+    <td valign="top"><a href="docs/screenshots/energy-prices.png"><img src="docs/screenshots/energy-prices.png" width="440" alt="Energy prices configuration with electricity and gas sensors and confirmation of taxes and fees"></a></td>
+    <td valign="top"><a href="docs/screenshots/room-temperature.png"><img src="docs/screenshots/room-temperature.png" width="440" alt="Room temperature configuration with an existing temperature entity, comfort target and setback target"></a></td>
+  </tr>
+</table>
+
+<details>
+<summary>Advanced metrics: inputs, device profiles and calculation assumptions</summary>
+
+The optional detail view explains the values behind the plan and their origin. Live input diagnostics can be expanded separately.
+
+[![Advanced metrics showing current prices and heat costs, source profiles, assumptions and each value's origin](docs/screenshots/advanced-metrics.png)](docs/screenshots/advanced-metrics.png)
+
+</details>
+
 ## What the MVP does
 
 - Uses price sensors already present in Home Assistant by default. Supported forecast formats and units are recognised automatically; no duplicate price integration is required.
