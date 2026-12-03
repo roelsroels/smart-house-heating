@@ -31,7 +31,7 @@ The integration disarms and attempts conditional restoration when:
 
 A data-fetch failure can use cached data only until its explicit freshness/coverage limit. It does not immediately invalidate an otherwise fresh, already published tariff. Price gaps are never filled by a generic tariff. Current-only prices cannot create a forward day plan.
 
-Cloud updates run every 15 minutes. A separate supervisor runs every minute and on mapped entity state changes, so stale inputs can release control even when a network update fails. The timer is software supervision, not a real-time or hardware safety guarantee.
+Cloud updates normally run every 15 minutes. A failed provider request retries after 30 seconds, then backs off to at most five minutes until recovery. The minute/state supervisor publishes local changes without postponing that independent provider timer. A separate supervisor runs every minute and on mapped entity state changes, so stale inputs can release control even when a network update fails. The timer is software supervision, not a real-time or hardware safety guarantee.
 
 ## Manual override and ownership
 

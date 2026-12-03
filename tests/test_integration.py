@@ -1,17 +1,20 @@
 """Exercise the HA adapter with real HA states/services, without any devices."""
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, HomeAssistant
 
 from custom_components.smart_house_heating.config_flow import validate_config
 from custom_components.smart_house_heating.coordinator import HeatingCoordinator
-from custom_components.smart_house_heating.models import WeatherPoint
+from custom_components.smart_house_heating.models import Forecast, WeatherPoint
 from custom_components.smart_house_heating.sensor import HeatingSensor
 from custom_components.smart_house_heating.switch import AutomaticControlSwitch
 
@@ -382,3 +385,235 @@ async def test_far_future_fetch_timestamp_fails_closed_without_dashboard_overflo
     assert not sensor.extra_state_attributes["input_validation"]["ok"]
     await coordinator.async_arm()
     assert not commands
+
+
+async def test_boot_with_late_prices_keeps_weather_and_recovers_without_reload(environment):
+    hass, coordinator, commands, store, now = environment
+    weather = coordinator.forecast.weather
+    price = hass.states.get("sensor.electricity")
+    coordinator.forecast = Forecast(
+        (), (), (), datetime.min.replace(tzinfo=UTC), datetime.min.replace(tzinfo=UTC)
+    )
+    hass.states.async_set(price.entity_id, "unavailable")
+    await coordinator.async_refresh()
+    assert not coordinator.plan.slots
+    assert coordinator.forecast.weather == weather
+    # The source appears later during startup; no manual integration reload.
+    hass.states.async_set(price.entity_id, price.state, price.attributes)
+    await coordinator.async_state_changed(SimpleNamespace(data={"entity_id": price.entity_id}))
+    assert len(coordinator.plan.slots) == 24
+    assert HeatingSensor(coordinator, "electricity_price").native_value == pytest.approx(0.2)
+    assert HeatingSensor(coordinator, "cop").native_value is not None
+    assert coordinator.last_error is None
+    assert not coordinator.controller.armed and not commands
+    store.async_save.assert_not_awaited()
+
+
+def empty_forecast():
+    return Forecast((), (), (), datetime.min.replace(tzinfo=UTC), datetime.min.replace(tzinfo=UTC))
+
+
+async def test_started_event_catches_prices_that_arrived_before_subscriptions(environment):
+    hass, coordinator, commands, store, _ = environment
+    weather = coordinator.forecast.weather
+    price = hass.states.get("sensor.electricity")
+    coordinator.forecast = empty_forecast()
+    hass.states.async_set(price.entity_id, "unavailable")
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(return_value=weather),
+    ) as fetch:
+        await coordinator.async_refresh()
+        hass.states.async_set(price.entity_id, price.state, price.attributes)
+        assert not coordinator.plan.slots
+        updates = []
+        unsubscribe = coordinator.async_add_listener(
+            lambda: updates.append(HeatingSensor(coordinator, "plan_hours").native_value)
+        )
+        try:
+            coordinator.async_start()
+            hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+            await hass.async_block_till_done()
+            assert updates[-1] == 24
+            assert (
+                len(HeatingSensor(coordinator, "plan_hours").extra_state_attributes["slots"]) == 24
+            )
+            fetch.assert_awaited_once()
+            assert coordinator.update_interval == timedelta(minutes=15)
+        finally:
+            unsubscribe()
+    assert not coordinator.controller.armed and commands == []
+    store.async_save.assert_not_awaited()
+
+
+async def test_price_entity_event_after_boot_publishes_advice_without_cloud_refetch(environment):
+    hass, coordinator, commands, _, _ = environment
+    weather = coordinator.forecast.weather
+    price = hass.states.get("sensor.electricity")
+    coordinator.forecast = empty_forecast()
+    hass.states.async_set(price.entity_id, "unknown")
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(return_value=weather),
+    ) as fetch:
+        await coordinator.async_refresh()
+        coordinator.async_start()
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done()
+        assert not coordinator.plan.slots
+        hass.states.async_set(price.entity_id, price.state, price.attributes)
+        await hass.async_block_till_done()
+        assert len(coordinator.plan.slots) == 24
+        assert coordinator.last_error is None
+        fetch.assert_awaited_once()
+    assert not coordinator.controller.armed and not commands
+
+
+async def test_boot_network_failure_retries_after_started_and_updates_entities(environment):
+    hass, coordinator, commands, store, _ = environment
+    weather = coordinator.forecast.weather
+    coordinator.forecast = empty_forecast()
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(side_effect=[OSError("network not ready"), weather]),
+    ) as fetch:
+        await coordinator.async_refresh()
+        assert not coordinator.plan.slots
+        assert coordinator.update_interval == timedelta(seconds=30)
+        coordinator.async_start()
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done()
+        assert fetch.await_count == 2
+        assert len(coordinator.plan.slots) == 24
+        assert coordinator.last_error is None
+        assert coordinator.update_interval == timedelta(minutes=15)
+    assert not coordinator.controller.armed and not commands
+    store.async_save.assert_not_awaited()
+
+
+async def test_provider_retry_backoff_is_bounded_and_resets_after_recovery(environment):
+    _, coordinator, commands, _, _ = environment
+    weather = coordinator.forecast.weather
+    coordinator.forecast = empty_forecast()
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(side_effect=OSError("offline")),
+    ):
+        for seconds in (30, 60, 120, 240, 300, 300):
+            await coordinator.async_refresh()
+            assert coordinator.update_interval == timedelta(seconds=seconds)
+            assert not coordinator.plan.slots
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(return_value=weather),
+    ):
+        await coordinator.async_refresh()
+    assert len(coordinator.plan.slots) == 24
+    assert coordinator.update_interval == timedelta(minutes=15)
+    assert not coordinator.controller.armed and not commands
+
+
+async def test_price_recovery_does_not_hide_unresolved_provider_failure(environment):
+    hass, coordinator, _, _, _ = environment
+    price = hass.states.get("sensor.electricity")
+    coordinator.forecast = empty_forecast()
+    hass.states.async_set(price.entity_id, "unavailable")
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(side_effect=OSError("offline")),
+    ):
+        await coordinator.async_refresh()
+    assert coordinator.last_error == "invalid_local_prices"
+    hass.states.async_set(price.entity_id, price.state, price.attributes)
+    await coordinator.async_tick()
+    assert coordinator.last_error == "OSError"
+    assert not coordinator.plan.slots
+
+
+async def test_unloaded_startup_subscription_does_not_fetch_or_publish(environment):
+    hass, coordinator, commands, _, _ = environment
+    coordinator.async_start()
+    await coordinator.async_close()
+    with (
+        patch.object(coordinator, "async_tick", AsyncMock()) as tick,
+        patch.object(coordinator, "async_request_refresh", AsyncMock()) as refresh,
+    ):
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done()
+        tick.assert_not_awaited()
+        refresh.assert_not_awaited()
+    assert not commands
+
+
+async def test_weather_fetch_finishing_after_unload_does_not_repopulate_data(environment):
+    _, coordinator, commands, _, _ = environment
+    weather = coordinator.forecast.weather
+    coordinator.forecast = empty_forecast()
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    async def delayed(*_):
+        entered.set()
+        await finish.wait()
+        return weather
+
+    with patch("custom_components.smart_house_heating.coordinator.fetch_weather", delayed):
+        task = asyncio.create_task(coordinator.async_refresh())
+        await entered.wait()
+        await coordinator.async_close()
+        finish.set()
+        await task
+    assert not coordinator.forecast.weather
+    assert not commands
+
+
+async def test_empty_weather_response_retries_without_renewing_cached_timestamp(environment):
+    _, coordinator, _, _, _ = environment
+    cached = coordinator.forecast
+    with patch(
+        "custom_components.smart_house_heating.coordinator.fetch_weather",
+        AsyncMock(return_value=()),
+    ):
+        await coordinator.async_refresh()
+    assert coordinator.forecast.weather == cached.weather
+    assert coordinator.forecast.weather_fetched_at == cached.weather_fetched_at
+    assert coordinator.update_interval == timedelta(seconds=30)
+
+
+async def test_direct_provider_also_recovers_after_startup_without_rearming(environment):
+    hass, coordinator, commands, _, _ = environment
+    valid = coordinator.forecast
+    coordinator.forecast = empty_forecast()
+    coordinator.options["price_source"] = "energyzero"
+    with patch(
+        "custom_components.smart_house_heating.coordinator.async_fetch_forecast",
+        AsyncMock(side_effect=[OSError("network not ready"), valid]),
+    ) as fetch:
+        await coordinator.async_refresh()
+        assert coordinator.update_interval == timedelta(seconds=30)
+        coordinator.async_start()
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done()
+        assert fetch.await_count == 2
+        assert len(coordinator.plan.slots) == 24
+        assert coordinator.update_interval == timedelta(minutes=15)
+    assert not coordinator.controller.armed and not commands
+
+
+async def test_minute_supervision_does_not_postpone_provider_poll_or_retry(environment):
+    _, coordinator, _, _, _ = environment
+    unsubscribe = coordinator.async_add_listener(lambda: None)
+    try:
+        for seconds in (900, 30, 120):
+            coordinator.update_interval = timedelta(seconds=seconds)
+            coordinator._schedule_refresh()
+            pending = coordinator._unsub_refresh.__self__
+            deadline = pending.when()
+            before = coordinator.hass.loop.time()
+            # Simulate later sensor reports without sleeping or making requests.
+            for elapsed in (5, 10, 15):
+                with patch.object(coordinator.hass.loop, "time", return_value=before + elapsed):
+                    await coordinator.async_tick()
+                assert not pending.cancelled()
+                assert coordinator._unsub_refresh.__self__.when() == deadline
+    finally:
+        unsubscribe()

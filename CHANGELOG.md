@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2 — Recover automatically after startup
+
+- Keep successfully fetched weather independently when mapped price entities are not ready during startup. Rebuild and publish the plan when those entities become available.
+- Recheck mapped inputs after Home Assistant finishes starting, covering values that arrived before subscriptions were attached.
+- Retry temporary provider failures after 30 seconds with backoff capped at five minutes; return to the normal 15-minute poll after recovery.
+- Stop local minute/state updates from resetting the remote provider timer, which could otherwise postpone polling indefinitely.
+- Retain source freshness checks and advisory mode after restart; no control is enabled by data recovery. Cancel startup subscriptions on unload and discard provider results arriving after unload.
+
+Restart Home Assistant once after upgrading. On subsequent starts, wait for the configured input entities to become ready; a manual integration reload should no longer be necessary.
+
 ## 0.3.1 — Current-time marker
 
 - Add a contrasting Now/Nu time marker at the exact current position in the planning bar, including the displayed local time.
