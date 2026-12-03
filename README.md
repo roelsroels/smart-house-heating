@@ -7,8 +7,7 @@
 [![HACS custom repository](https://img.shields.io/badge/HACS-custom%20repository-blue)](https://hacs.dev/docs/faq/custom_repositories/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-Compare electricity and gas heat costs, see a rolling heating plan, and optionally let Home Assistant adjust the setpoints of explicitly selected thermostats. Based on the [slim-verwarmen website](https://github.com/roelsroels/slim-verwarmen).
-
+Compare electricity and gas heat costs, see a rolling heating plan, and optionally let Home Assistant adjust the setpoints of explicitly selected thermostats.
 **This MVP starts in advisory mode. Installing or configuring it does not enable automatic heating control.** The integration does not discover or assume any heating-device interface. Keep your existing thermostat and equipment safety settings in place.
 
 ## Screenshots
