@@ -1,5 +1,6 @@
 """UI setup and options; configuration never enables heating control."""
 
+import asyncio
 import math
 import re
 from copy import deepcopy
@@ -9,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import probatio as vol
 from homeassistant import config_entries
-from homeassistant.core import callback
+from homeassistant.core import Context, callback
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN
@@ -54,6 +55,8 @@ def validate_config(data: dict[str, Any]) -> dict[str, Any]:
     settings = Settings.from_mapping(normalized)
     # Round-trip model validation is also used during integration setup.
     normalized.update(settings.to_mapping())
+    if normalized["temperature_timeout_action"] not in ("turn_off", "keep_cheapest"):
+        raise ValueError("Invalid temperature timeout action")
     if normalized["price_format"] not in ("automatic", "custom"):
         raise ValueError("Invalid price format")
     if normalized.get("weather_entity_id") and not re.fullmatch(
@@ -95,7 +98,7 @@ def validate_config(data: dict[str, Any]) -> dict[str, Any]:
     if names and not any(name.strip() for name in names.split(",")):
         raise ValueError("Select forecast attributes or leave the field empty for current prices")
     for key, low, high in (
-        ("indoor_max_age_seconds", 30, 3600),
+        ("indoor_max_age_seconds", 30, 14400),
         ("min_dwell_seconds", 60, 7200),
         ("electricity_interval_minutes", 15, 60),
     ):
@@ -185,7 +188,7 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
                 step = defaults.get("_temperature_step", step)
             add(key, number(low, high, step))
         add("indoor_temperature_entity_id", entity(["sensor", "climate"]), True)
-        add("indoor_max_age_seconds", number(30, 3600, 1))
+        add("indoor_max_age_seconds", number(30, 14400, 1))
     elif section == "control":
         add(
             "control_mode",
@@ -196,6 +199,15 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
             ),
         )
         add("autonomous_confirmed", bool)
+        add(
+            "temperature_timeout_action",
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=["turn_off", "keep_cheapest"],
+                    translation_key="temperature_timeout_action",
+                )
+            ),
+        )
     elif section == "sources":
         add("heat_pump_enabled", bool)
         add("heat_pump_name", str)
@@ -463,6 +475,9 @@ class MappingReadinessFlowMixin:
             if runtime is not None:
                 ready = runtime.readiness(now)
         if user_input is not None:
+            if user_input.get("action") == "test_heating":
+                self._review_data = data
+                return await self.async_step_test_heating()
             if user_input.get("action") == "test_mapping":
                 return await self.async_step_test_mapping()
             if getattr(self, "_read_only_check", False):
@@ -507,7 +522,8 @@ class MappingReadinessFlowMixin:
         fields = {
             vol.Required("action", default="finish"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=["finish", "test_mapping"], translation_key="readiness_action"
+                    options=["finish", "test_mapping", "test_heating"],
+                    translation_key="readiness_action",
                 )
             ),
         }
@@ -521,6 +537,71 @@ class MappingReadinessFlowMixin:
                 "schedule": ready["schedule_summary"],
             },
             errors={},
+        )
+
+    async def async_step_test_heating(self, user_input=None):
+        entry = getattr(self, "config_entry", None)
+        runtime = getattr(entry, "runtime_data", None) if entry else None
+        errors = {}
+        if runtime is None:
+            return (
+                self.async_show_form(step_id="test_unavailable", data_schema=vol.Schema({}))
+                if user_input is None
+                else await self.async_step_control_readiness()
+            )
+        if user_input is not None:
+            if user_input.get("confirm") is not True:
+                errors["base"] = "test_confirmation_required"
+            elif (
+                runtime.controller.armed
+                or runtime.controller.recovery_pending
+                or runtime.controller.testing
+            ):
+                errors["base"] = "test_pause_first"
+            else:
+                self._test_return_ready = getattr(self, "_review_data", None) is not None
+                data = getattr(self, "_review_data", None) or self._schedule_context()
+                self._heating_test_task = self.hass.async_create_task(
+                    runtime.async_test_controls(data, Context(user_id=self.context.get("user_id"))),
+                    "Smart house heating device test",
+                )
+                return await self.async_step_test_running()
+        return self.async_show_form(
+            step_id="test_heating",
+            data_schema=vol.Schema({vol.Required("confirm", default=False): bool}),
+            errors=errors,
+        )
+
+    async def async_step_test_unavailable(self, user_input=None):
+        return await self.async_step_control_readiness()
+
+    async def async_step_test_running(self, user_input=None):
+        task = self._heating_test_task
+        if not task.done():
+            return self.async_show_progress(
+                step_id="test_running", progress_action="test_devices", progress_task=task
+            )
+        try:
+            self._heating_test_results = task.result()
+        except asyncio.CancelledError:
+            self._heating_test_results = [
+                "Test interrupted by reload or shutdown. Check device state and pending restoration before enabling."
+            ]
+        except Exception as err:
+            self._heating_test_results = [
+                f"Test could not finish: {type(err).__name__}: {err}. Check HA logs, device availability and pending restoration before enabling."
+            ]
+        return self.async_show_progress_done(next_step_id="test_results")
+
+    async def async_step_test_results(self, user_input=None):
+        if user_input is not None:
+            if self._test_return_ready:
+                return await self.async_step_control_readiness()
+            return await self.async_step_init()
+        return self.async_show_form(
+            step_id="test_results",
+            data_schema=vol.Schema({}),
+            description_placeholders={"results": "\n\n".join(self._heating_test_results)},
         )
 
 
@@ -837,7 +918,15 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
         self._mapping_next = "readiness"
         return self.async_show_menu(
             step_id="init",
-            menu_options=["room", "sources", "prices", "schedule", "control", "advanced"],
+            menu_options=[
+                "room",
+                "sources",
+                "prices",
+                "schedule",
+                "control",
+                "test_heating",
+                "advanced",
+            ],
         )
 
     async def async_step_user(self, user_input=None):

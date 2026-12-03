@@ -114,7 +114,16 @@ def _off_actions(value, mapped):
     )
 
 
-def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=False, settings=None):
+def control_readiness(
+    hass,
+    options,
+    *,
+    now,
+    prices_fresh,
+    recovery_pending=False,
+    settings=None,
+    allow_stale_indoor=False,
+):
     # Import lazily to reuse the adapter's exact snapshot parsing. Its read-only
     # constructor and snapshot method send no services, storage or device I/O.
     from .coordinator import HAClimateAdapter
@@ -129,6 +138,7 @@ def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=Fals
         min_temperature=settings.min_temperature,
         max_temperature=settings.max_temperature,
         max_indoor_age_seconds=options["indoor_max_age_seconds"],
+        allow_stale_indoor=allow_stale_indoor,
     )
     autonomous = (
         options.get("control_mode") == "autonomous" and options.get("autonomous_confirmed") is True
@@ -189,6 +199,10 @@ def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=Fals
             )
         )
     warnings = []
+    if allow_stale_indoor:
+        warnings.append(
+            "Room reading timed out: using the last-known cheapest source with thermostat limits; autonomous control remains enabled."
+        )
     for device in snapshots:
         if device["step"] is None:
             warnings.append(
@@ -208,7 +222,7 @@ def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=Fals
         "Automation inspection is limited to explicit entity targets in loaded HA automation configurations. Device/area targets, templates, scripts and external device schedules may also change modes."
     )
     expires = now + timedelta(seconds=60)
-    if updated is not None:
+    if updated is not None and not allow_stale_indoor:
         expires = min(expires, updated + timedelta(seconds=options["indoor_max_age_seconds"]))
     return {
         "ready": not problems,

@@ -37,7 +37,7 @@ function fixture(now = Date.now(), strategies = ["hp", "gas", "hp"]) {
       generated_at: new Date(now).toISOString(), data_valid_until: new Date(start + 3600000).toISOString(),
       source_names: { hp: "Heat pump (Airco)", gas: "Gas/CV heating" }, timezone: "Europe/Amsterdam",
       source_profiles: { hp: { capacity_kw: 4.5 } }, max_data_age_minutes: 60,
-      control: { mode: "autonomous", autonomous_confirmed: true, readiness: { ready: true, issues: [], warnings: [], checked_at: new Date(now).toISOString(), expires_at: new Date(now + 60000).toISOString() }, entity_id: "switch.living_room_automatic_heating_control", status: "advisory", armed: false, recovery_pending: false },
+      control: { config_entry_id: "01M8YGHNVJYPG2C2TSPM3JCP67", mode: "autonomous", autonomous_confirmed: true, readiness: { ready: true, issues: [], warnings: [], checked_at: new Date(now).toISOString(), expires_at: new Date(now + 60000).toISOString() }, entity_id: "switch.living_room_automatic_heating_control", status: "advisory", armed: false, recovery_pending: false },
       slots: strategies.map((strategy, index) => ({
         start: new Date(start + index * 3600000).toISOString(), end: new Date(start + (index + 1) * 3600000).toISOString(),
         strategy, electricity_price: [0.20, 0.90, 0.30][index % 3], gas_price: 1.20,
@@ -384,11 +384,11 @@ test("Now marker moves without HA updates, uses local time and disappears with a
   try {
     const plan = fixture(now, Array(24).fill("hp"));
     const { card, calls } = controlCard({ plan });
-    assert.match(card.shadowRoot.innerHTML, /--now-position:3\.125000%/);
+    assert.match(card.shadowRoot.innerHTML, /--now-position:10\.576923%/);
     assert.match(card.shadowRoot.innerHTML, /Now 09:45/);
     assert.match(card.shadowRoot.innerHTML, /datetime="2026-12-03T08:45:00\.000Z"/);
     now += 30000; card._render();
-    assert.match(card.shadowRoot.innerHTML, /--now-position:3\.159722%/);
+    assert.match(card.shadowRoot.innerHTML, /--now-position:10\.608974%/);
     card.hass = { ...card.hass, language: "nl" };
     assert.match(card.shadowRoot.innerHTML, /Nu 09:45/);
     assert.deepEqual(calls, []);
@@ -397,4 +397,38 @@ test("Now marker moves without HA updates, uses local time and disappears with a
     now = Date.parse("2026-12-03T09:00:00Z"); card._render();
     assert.doesNotMatch(card.shadowRoot.innerHTML, /class="now-marker"/);
   } finally { Date.now = originalNow; }
+});
+
+test("Enable in Advice redirects to configuration without any heating command", async () => {
+  const {card,calls,plan}=controlCard();
+  plan.attributes.control.mode="advice";
+  plan.attributes.control.autonomous_confirmed=false;
+  const routes=[];
+  window.history={pushState:(_state,_title,path)=>routes.push(path)};
+  window.dispatchEvent=()=>true;
+  try {
+    card._render();
+    assert.doesNotMatch(card.shadowRoot.innerHTML.match(/<button class="control-button[^>]*>/)[0],/disabled/);
+    await card._toggleControl();
+    assert.deepEqual(routes,["/config/integrations/integration/smart_house_heating"]);
+    assert.deepEqual(calls,[]);
+  } finally {delete window.history;delete window.dispatchEvent;}
+});
+
+test("history adds two actual past advice slots and cached advice never authorizes control", async () => {
+  const now=Date.now(),plan=fixture(now,Array(24).fill("hp"));
+  const first=Date.parse(plan.attributes.slots[0].start);
+  plan.attributes.history=[2,1].map(offset=>({...plan.attributes.slots[0],start:new Date(first-offset*3600000).toISOString(),end:new Date(first-(offset-1)*3600000).toISOString(),strategy:"gas"}));
+  const {card,calls}=controlCard({plan});
+  assert.match(card.shadowRoot.innerHTML,/data-hour="-2"/);
+  assert.match(card.shadowRoot.innerHTML,/data-hour="-1"/);
+  assert.equal((card.shadowRoot.innerHTML.match(/class="hour gas historical/g)||[]).length,2);
+  plan.attributes.advisory_slots=structuredClone(plan.attributes.slots);
+  plan.attributes.status="missing_gas";
+  plan.attributes.slots=[];
+  card._render();
+  assert.match(card.shadowRoot.innerHTML,/Last-known advice/);
+  assert.match(card.shadowRoot.innerHTML,/The smartest strategy per hour/);
+  await card._toggleControl();
+  assert.deepEqual(calls,[]);
 });

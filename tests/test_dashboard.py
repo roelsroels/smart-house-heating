@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.config_entries import ConfigEntries
@@ -62,6 +63,8 @@ def coordinator(settings=None, *, slots=None, inside=19.5, indoor_updated=NOW):
         forecast=Forecast((), (), (), NOW, NOW),
         plan=Plan(slots, "ready", NOW),
         indoor=lambda: (inside, indoor_updated),
+        history=[],
+        history_store=SimpleNamespace(async_save=AsyncMock()),
         controller=SimpleNamespace(armed=False, reason="advisory", recovery_pending=False),
         entry=SimpleNamespace(entry_id="zone-123"),
         hass=SimpleNamespace(data={}, states=SimpleNamespace(get=lambda _: None)),
@@ -191,7 +194,7 @@ def test_advisory_manual_input_is_not_claimed_to_be_measured():
 
 def test_old_indoor_sensor_is_labeled_estimated_and_gas_carry_is_explicit():
     item = coordinator(
-        indoor_updated=NOW - timedelta(minutes=10), slots=(slot(Settings(), estimated=True),)
+        indoor_updated=NOW - timedelta(minutes=31), slots=(slot(Settings(), estimated=True),)
     )
     data = build_dashboard_attributes(item, now=NOW)
     assert metrics(data)["inside_temperature"]["origin"] == "estimated"
@@ -226,7 +229,7 @@ async def test_indoor_metric_keeps_exact_input_when_sensor_changes_after_plan_ge
 
 
 async def test_indoor_snapshot_preserves_stale_provenance_at_generation():
-    reported = NOW - timedelta(minutes=10)
+    reported = NOW - timedelta(minutes=31)
     item = rebuildable_coordinator(indoor_updated=reported)
     await HeatingCoordinator._rebuild(item, NOW)
     item.indoor = lambda: (20.5, NOW)

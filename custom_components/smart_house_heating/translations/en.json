@@ -124,11 +124,13 @@
         "description": "**Choose who controls the heating.**\n\n**Advice only:** view prices and the plan.\n\n**Autonomous:** may start/stop mapped heaters and change target temperatures to follow the plan. Central Gas/CV heating can affect other rooms. Manual changes pause control.\n\nSaving does not start control. Enable it afterwards on the dashboard. It stays off after restart.",
         "data": {
           "control_mode": "Heating mode",
-          "autonomous_confirmed": "I allow automatic on/off and target-temperature changes"
+          "autonomous_confirmed": "I allow automatic on/off and target-temperature changes",
+          "temperature_timeout_action": "When the room temperature stops reporting"
         },
         "data_description": {
           "control_mode": "Start with advice; choose autonomous when your device mappings and schedule are correct.",
-          "autonomous_confirmed": "Required for autonomous mode. Keep existing thermostat and equipment protections enabled."
+          "autonomous_confirmed": "Required for autonomous mode. Keep existing thermostat and equipment protections enabled.",
+          "temperature_timeout_action": "Default: turn all sources off and pause. The optional last-known cheapest source keeps autonomous heating enabled using thermostat limits; fresh prices and all other checks remain required."
         }
       },
       "custom_prices": {
@@ -182,7 +184,7 @@
         "data_description": {
           "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
           "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
-          "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time.",
+          "indoor_max_age_seconds": "Default: 1800 seconds (30 minutes). Choose what happens on timeout under Heating mode.",
           "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
           "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
           "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
@@ -251,11 +253,34 @@
       "input_details": {
         "title": "Input details",
         "description": "{results}"
+      },
+      "test_heating": {
+        "title": "Test heating",
+        "description": "This test reads the submitted inputs and sends real Off, Heat and two bounded temperature targets to each mapped source. Heating may start briefly. Pause autonomous control first. Afterwards, original modes and active targets are restored where still owned; manual changes are preserved.",
+        "data": {
+          "confirm": "I want to briefly operate the mapped heaters now"
+        }
+      },
+      "test_unavailable": {
+        "title": "Save setup first",
+        "description": "Finish saving the integration first, then open Configure → Test heating. A saved zone is required to retain recovery information. No commands were sent."
+      },
+      "test_running": {
+        "title": "Testing heaters"
+      },
+      "test_results": {
+        "title": "Test results",
+        "description": "{results}"
       }
     },
     "error": {
       "invalid_configuration": "Check the selected price sensors, all-in confirmation and units. Require minimum ≤ setback ≤ comfort ≤ maximum, unique thermostat mappings, and valid comfort periods that do not overlap.",
-      "autonomous_confirmation_required": "Acknowledge the on/off and target-temperature changes before choosing autonomous mode."
+      "autonomous_confirmation_required": "Acknowledge the on/off and target-temperature changes before choosing autonomous mode.",
+      "test_confirmation_required": "Confirm that this test may briefly operate the heaters.",
+      "test_pause_first": "Pause autonomous control and wait for pending restoration to finish first."
+    },
+    "progress": {
+      "test_devices": "Testing is in progress. Waiting for device acknowledgements and restoration of original settings."
     }
   },
   "options": {
@@ -268,7 +293,8 @@
           "prices": "Energy prices",
           "schedule": "Weekly schedule",
           "control": "Heating mode",
-          "advanced": "Advanced"
+          "advanced": "Advanced",
+          "test_heating": "Test heating"
         }
       },
       "user": {
@@ -394,11 +420,13 @@
         "description": "**Choose who controls the heating.**\n\n**Advice only:** view prices and the plan.\n\n**Autonomous:** may start/stop mapped heaters and change target temperatures to follow the plan. Central Gas/CV heating can affect other rooms. Manual changes pause control.\n\nSaving does not start control. Enable it afterwards on the dashboard. It stays off after restart.",
         "data": {
           "control_mode": "Heating mode",
-          "autonomous_confirmed": "I allow automatic on/off and target-temperature changes"
+          "autonomous_confirmed": "I allow automatic on/off and target-temperature changes",
+          "temperature_timeout_action": "When the room temperature stops reporting"
         },
         "data_description": {
           "control_mode": "Start with advice; choose autonomous when your device mappings and schedule are correct.",
-          "autonomous_confirmed": "Required for autonomous mode. Keep existing thermostat and equipment protections enabled."
+          "autonomous_confirmed": "Required for autonomous mode. Keep existing thermostat and equipment protections enabled.",
+          "temperature_timeout_action": "Default: turn all sources off and pause. The optional last-known cheapest source keeps autonomous heating enabled using thermostat limits; fresh prices and all other checks remain required."
         }
       },
       "custom_prices": {
@@ -452,7 +480,7 @@
         "data_description": {
           "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
           "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
-          "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time.",
+          "indoor_max_age_seconds": "Default: 1800 seconds (30 minutes). Choose what happens on timeout under Heating mode.",
           "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
           "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
           "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
@@ -536,11 +564,34 @@
           "input_details": "Input details and checks",
           "init": "Back"
         }
+      },
+      "test_heating": {
+        "title": "Test heating",
+        "description": "This test reads the submitted inputs and sends real Off, Heat and two bounded temperature targets to each mapped source. Heating may start briefly. Pause autonomous control first. Afterwards, original modes and active targets are restored where still owned; manual changes are preserved.",
+        "data": {
+          "confirm": "I want to briefly operate the mapped heaters now"
+        }
+      },
+      "test_unavailable": {
+        "title": "Save setup first",
+        "description": "Finish saving the integration first, then open Configure → Test heating. A saved zone is required to retain recovery information. No commands were sent."
+      },
+      "test_running": {
+        "title": "Testing heaters"
+      },
+      "test_results": {
+        "title": "Test results",
+        "description": "{results}"
       }
     },
     "error": {
       "invalid_configuration": "Check the selected price sensors, all-in confirmation and units. Require minimum ≤ setback ≤ comfort ≤ maximum, unique thermostat mappings, and valid comfort periods that do not overlap.",
-      "autonomous_confirmation_required": "Acknowledge the on/off and target-temperature changes before choosing autonomous mode."
+      "autonomous_confirmation_required": "Acknowledge the on/off and target-temperature changes before choosing autonomous mode.",
+      "test_confirmation_required": "Confirm that this test may briefly operate the heaters.",
+      "test_pause_first": "Pause autonomous control and wait for pending restoration to finish first."
+    },
+    "progress": {
+      "test_devices": "Testing is in progress. Waiting for device acknowledgements and restoration of original settings."
     }
   },
   "selector": {
@@ -573,7 +624,8 @@
     "readiness_action": {
       "options": {
         "finish": "Finish / return",
-        "test_mapping": "Retest mapping"
+        "test_mapping": "Retest mapping",
+        "test_heating": "Test heating"
       }
     },
     "control_mode": {
@@ -586,6 +638,12 @@
       "options": {
         "automatic": "Automatic recognition",
         "custom": "Custom format"
+      }
+    },
+    "temperature_timeout_action": {
+      "options": {
+        "turn_off": "Turn all sources off (default)",
+        "keep_cheapest": "Keep the last-known cheapest source; stay autonomous"
       }
     }
   }

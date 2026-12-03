@@ -343,6 +343,16 @@ def build_dashboard_attributes(coordinator, *, now: datetime | None = None) -> d
     return serializable(
         {
             "schema_version": 1,
+            "history": getattr(coordinator, "history", []),
+            "advisory_slots": [
+                asdict(slot) for slot in getattr(coordinator, "last_advice", None).slots
+            ]
+            if getattr(coordinator, "last_advice", None)
+            else [],
+            "advisory_generated_at": getattr(coordinator, "last_advice", None).generated_at
+            if getattr(coordinator, "last_advice", None)
+            else None,
+            "advisory_metrics": _cached_metrics(coordinator, metrics, now),
             "zone_name": options["name"],
             "timezone": settings.timezone,
             "status": status,
@@ -376,10 +386,35 @@ def build_dashboard_attributes(coordinator, *, now: datetime | None = None) -> d
                 "autonomous_confirmed": options.get("autonomous_confirmed", False),
                 "armed": controller.armed,
                 "status": controller.reason,
-                "recovery_pending": controller.recovery_pending,
+                "recovery_pending": not controller.armed and controller.recovery_pending,
+                "config_entry_id": coordinator.entry.entry_id,
+                "temperature_timeout_action": options.get("temperature_timeout_action", "turn_off"),
             },
             "slots": [asdict(slot) for slot in slots],
             "switches": moments,
             "next_switch": moments[0] if moments else None,
         }
     )
+
+
+def _cached_metrics(coordinator, metrics, now):
+    cached = getattr(coordinator, "last_advice", None)
+    if not cached:
+        return []
+    slot = next((slot for slot in cached.slots if slot.start <= now < slot.end), None)
+    if not slot:
+        return []
+    result = []
+    for metric in metrics:
+        metric = dict(metric)
+        if metric["section"] == "current_inputs":
+            metric["value"] = getattr(slot, metric["key"], None)
+            if metric["key"] == "inside_temperature":
+                metric["value"] = (getattr(coordinator, "last_advice_inputs", None) or {}).get(
+                    "inside_temperature"
+                )
+            elif metric["key"] == "plan_coverage_hours":
+                metric["value"] = sum(s.end > now for s in cached.slots)
+            metric["origin"] = "estimated"
+        result.append(metric)
+    return result

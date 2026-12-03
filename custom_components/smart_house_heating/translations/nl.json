@@ -124,11 +124,13 @@
         "description": "**Kies wie de verwarming bestuurt.**\n\n**Alleen advies:** bekijk prijzen en planning.\n\n**Autonoom:** mag gekoppelde verwarmingen aan/uit zetten en doeltemperaturen aanpassen volgens de planning. Centrale Gas/CV heating kan andere kamers beïnvloeden. Handmatige wijzigingen pauzeren de regeling.\n\nOpslaan start de regeling niet. Schakel deze daarna zelf in op het dashboard. Na herstart blijft deze uit.",
         "data": {
           "control_mode": "Verwarmingsmodus",
-          "autonomous_confirmed": "Ik sta aan/uit schakelen en temperatuurwijzigingen toe"
+          "autonomous_confirmed": "Ik sta aan/uit schakelen en temperatuurwijzigingen toe",
+          "temperature_timeout_action": "Als de kamertemperatuur niet meer wordt gemeld"
         },
         "data_description": {
           "control_mode": "Begin met advies; kies autonoom wanneer apparaten en planning kloppen.",
-          "autonomous_confirmed": "Vereist voor autonoom. Bestaande thermostaat- en apparaatbeveiligingen blijven nodig."
+          "autonomous_confirmed": "Vereist voor autonoom. Bestaande thermostaat- en apparaatbeveiligingen blijven nodig.",
+          "temperature_timeout_action": "Standaard gaan alle bronnen uit en pauzeert de regeling. De optionele laatst bekende voordeligste bron blijft autonoom werken met thermostaatgrenzen; actuele prijzen en overige controles blijven vereist."
         }
       },
       "custom_prices": {
@@ -182,7 +184,7 @@
         "data_description": {
           "min_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur onder deze grens daalt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Dit is geen zelfstandige vorstbeveiliging.",
           "max_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur deze grens bereikt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Bestaande hardwarebeveiliging blijft nodig.",
-          "indoor_max_age_seconds": "De automatische optimalisatie pauzeert als deze sensor binnen deze tijd geen nieuwe meting heeft gemeld.",
+          "indoor_max_age_seconds": "Standaard 1800 seconden (30 minuten). De ingestelde reactie op een verlopen meting staat onder Verwarmingsmodus.",
           "min_dwell_seconds": "Minimale wachttijd voordat een andere actieve bron wordt gekozen. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
           "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
           "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
@@ -251,11 +253,34 @@
       "input_details": {
         "title": "Invoergegevens",
         "description": "{results}"
+      },
+      "test_heating": {
+        "title": "Verwarming testen",
+        "description": "Deze test leest de gekozen invoer en stuurt daadwerkelijk Uit, Verwarmen en twee begrensde doeltemperaturen naar elke gekoppelde bron. Verwarming kan kort starten. Pauzeer eerst autonome regeling. Daarna worden de oorspronkelijke modus en actieve temperatuur hersteld waar nog eigendom vaststaat; handmatige wijzigingen blijven behouden.",
+        "data": {
+          "confirm": "Ik wil de gekoppelde verwarmingen nu daadwerkelijk testen"
+        }
+      },
+      "test_unavailable": {
+        "title": "Eerst instellen opslaan",
+        "description": "Sla de integratie eerst op en open daarna Configureren → Verwarming testen. Herstelgegevens kunnen pas veilig worden bewaard voor een bestaande zone. Er zijn geen opdrachten verstuurd."
+      },
+      "test_running": {
+        "title": "Verwarmingen testen"
+      },
+      "test_results": {
+        "title": "Testresultaten",
+        "description": "{results}"
       }
     },
     "error": {
       "invalid_configuration": "Controleer de gekozen prijssensoren, totaalprijsbevestiging en eenheden. Vereist zijn minimum ≤ verlaagd ≤ comfort ≤ maximum, unieke thermostaatkoppelingen en geldige comfortperioden zonder overlap.",
-      "autonomous_confirmation_required": "Bevestig de wijzigingen die autonome regeling mag uitvoeren."
+      "autonomous_confirmation_required": "Bevestig de wijzigingen die autonome regeling mag uitvoeren.",
+      "test_confirmation_required": "Bevestig dat deze test de verwarmingen kort mag bedienen.",
+      "test_pause_first": "Pauzeer eerst autonome regeling en wacht tot herstel is afgerond."
+    },
+    "progress": {
+      "test_devices": "Test loopt. Wacht op bevestiging door de apparaten en herstel van de oorspronkelijke instellingen."
     }
   },
   "options": {
@@ -268,7 +293,8 @@
           "prices": "Energieprijzen",
           "schedule": "Weekplanning",
           "control": "Verwarmingsmodus",
-          "advanced": "Geavanceerd"
+          "advanced": "Geavanceerd",
+          "test_heating": "Verwarming testen"
         }
       },
       "user": {
@@ -394,11 +420,13 @@
         "description": "**Kies wie de verwarming bestuurt.**\n\n**Alleen advies:** bekijk prijzen en planning.\n\n**Autonoom:** mag gekoppelde verwarmingen aan/uit zetten en doeltemperaturen aanpassen volgens de planning. Centrale Gas/CV heating kan andere kamers beïnvloeden. Handmatige wijzigingen pauzeren de regeling.\n\nOpslaan start de regeling niet. Schakel deze daarna zelf in op het dashboard. Na herstart blijft deze uit.",
         "data": {
           "control_mode": "Verwarmingsmodus",
-          "autonomous_confirmed": "Ik sta aan/uit schakelen en temperatuurwijzigingen toe"
+          "autonomous_confirmed": "Ik sta aan/uit schakelen en temperatuurwijzigingen toe",
+          "temperature_timeout_action": "Als de kamertemperatuur niet meer wordt gemeld"
         },
         "data_description": {
           "control_mode": "Begin met advies; kies autonoom wanneer apparaten en planning kloppen.",
-          "autonomous_confirmed": "Vereist voor autonoom. Bestaande thermostaat- en apparaatbeveiligingen blijven nodig."
+          "autonomous_confirmed": "Vereist voor autonoom. Bestaande thermostaat- en apparaatbeveiligingen blijven nodig.",
+          "temperature_timeout_action": "Standaard gaan alle bronnen uit en pauzeert de regeling. De optionele laatst bekende voordeligste bron blijft autonoom werken met thermostaatgrenzen; actuele prijzen en overige controles blijven vereist."
         }
       },
       "custom_prices": {
@@ -452,7 +480,7 @@
         "data_description": {
           "min_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur onder deze grens daalt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Dit is geen zelfstandige vorstbeveiliging.",
           "max_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur deze grens bereikt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Bestaande hardwarebeveiliging blijft nodig.",
-          "indoor_max_age_seconds": "De automatische optimalisatie pauzeert als deze sensor binnen deze tijd geen nieuwe meting heeft gemeld.",
+          "indoor_max_age_seconds": "Standaard 1800 seconden (30 minuten). De ingestelde reactie op een verlopen meting staat onder Verwarmingsmodus.",
           "min_dwell_seconds": "Minimale wachttijd voordat een andere actieve bron wordt gekozen. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
           "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
           "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
@@ -536,11 +564,34 @@
           "input_details": "Invoergegevens en controles",
           "init": "Terug"
         }
+      },
+      "test_heating": {
+        "title": "Verwarming testen",
+        "description": "Deze test leest de gekozen invoer en stuurt daadwerkelijk Uit, Verwarmen en twee begrensde doeltemperaturen naar elke gekoppelde bron. Verwarming kan kort starten. Pauzeer eerst autonome regeling. Daarna worden de oorspronkelijke modus en actieve temperatuur hersteld waar nog eigendom vaststaat; handmatige wijzigingen blijven behouden.",
+        "data": {
+          "confirm": "Ik wil de gekoppelde verwarmingen nu daadwerkelijk testen"
+        }
+      },
+      "test_unavailable": {
+        "title": "Eerst instellen opslaan",
+        "description": "Sla de integratie eerst op en open daarna Configureren → Verwarming testen. Herstelgegevens kunnen pas veilig worden bewaard voor een bestaande zone. Er zijn geen opdrachten verstuurd."
+      },
+      "test_running": {
+        "title": "Verwarmingen testen"
+      },
+      "test_results": {
+        "title": "Testresultaten",
+        "description": "{results}"
       }
     },
     "error": {
       "invalid_configuration": "Controleer de gekozen prijssensoren, totaalprijsbevestiging en eenheden. Vereist zijn minimum ≤ verlaagd ≤ comfort ≤ maximum, unieke thermostaatkoppelingen en geldige comfortperioden zonder overlap.",
-      "autonomous_confirmation_required": "Bevestig de wijzigingen die autonome regeling mag uitvoeren."
+      "autonomous_confirmation_required": "Bevestig de wijzigingen die autonome regeling mag uitvoeren.",
+      "test_confirmation_required": "Bevestig dat deze test de verwarmingen kort mag bedienen.",
+      "test_pause_first": "Pauzeer eerst autonome regeling en wacht tot herstel is afgerond."
+    },
+    "progress": {
+      "test_devices": "Test loopt. Wacht op bevestiging door de apparaten en herstel van de oorspronkelijke instellingen."
     }
   },
   "selector": {
@@ -573,7 +624,8 @@
     "readiness_action": {
       "options": {
         "finish": "Afronden / terug",
-        "test_mapping": "Koppeling opnieuw testen"
+        "test_mapping": "Koppeling opnieuw testen",
+        "test_heating": "Verwarming testen"
       }
     },
     "control_mode": {
@@ -586,6 +638,12 @@
       "options": {
         "automatic": "Automatische herkenning",
         "custom": "Aangepast formaat"
+      }
+    },
+    "temperature_timeout_action": {
+      "options": {
+        "turn_off": "Alle bronnen uitzetten (standaard)",
+        "keep_cheapest": "Laatst bekende voordeligste bron; autonoom blijven"
       }
     }
   }

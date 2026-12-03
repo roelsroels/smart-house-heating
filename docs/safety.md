@@ -4,7 +4,7 @@ Installation, setup and ordinary advisory refreshes do not operate heating devic
 
 The bundled dashboard card displays the cost plan and its reasons; the forecast's switch times are recommendations, not guaranteed device actions. Opening Planning or Advanced metrics never arms control. The optional card control button is hidden by default and can operate only the matching zone's integration switch, through the same backend safeguards. It cannot call a thermostat or raw heating switch directly. A stale card cannot enable control; pausing an already armed controller remains available through its actual integration switch.
 
-The read-only **Control readiness** report uses the same room and thermostat predicates as the controller and lists all detected blockers. A valid price plan alone is not permission to control. Setup/configuration checks send no heating commands. Detailed diagnostic data is available under Advanced, while ordinary forms show the decisions and current blockers. Advice can be saved while thermostat blockers remain. Native Tibber forecast retrieval is outside this release.
+The read-only **Control readiness** report uses the same room and thermostat predicates as the controller and lists all detected blockers. A valid price plan alone is not permission to control. Input and readiness checks send no heating commands. The separate **Test heating** action requires confirmation and can operate devices. Detailed diagnostic data is available under Advanced, while ordinary forms show the decisions and current blockers. Advice can be saved while thermostat blockers remain. Native Tibber forecast retrieval is outside this release.
 
 ## Commands
 
@@ -14,7 +14,7 @@ The UI defaults to Advice only. Users select Autonomous heating and acknowledge 
 
 Selected sources receive the schedule target. Non-selected sources are switched Off. Hybrid selects both sources; their thermostats still determine actual heat delivery. Outside comfort windows, the selected source uses setback. Targets must match reported bounds and, when provided, step size. A missing optional step is a warning, not proof of an invalid target; requested device changes are supervised and unacknowledged commands pause control.
 
-The controller records original modes and active setpoints before commands. Pause, data failure or restart conditionally restores these where ownership remains clear. An originally Off source returns to Off; its hidden/off-state temperature is not fabricated. Raw relays, device limits and existing hardware protection are never bypassed. A failed or delayed network command can leave a device retaining its last state; check the device if recovery remains pending.
+The controller records original modes and active setpoints before commands. Ordinary pause, data failure or restart conditionally restores these where ownership remains clear. Room-reading timeout shutdown is the exception: it records and retries Off only. An originally Off source returns to Off; its hidden/off-state temperature is not fabricated. Raw relays, device limits and existing hardware protection are never bypassed. A failed or delayed network command can leave a device retaining its last state; check the device if recovery remains pending.
 
 Choose mappings whose thermostat scope matches the configured room or zone. A central Gas/CV heating thermostat may affect other rooms. The integration does not infer hydraulic zones, shared plant behavior or downstream thermostat relationships, and cannot guarantee isolation of other rooms.
 
@@ -22,7 +22,7 @@ The source dwell interval limits economic switching. Safety checks and manual ov
 
 ## Conditions that release control
 
-The integration disarms and attempts conditional restoration when:
+Except for the separately configured room-timeout response below, the integration disarms and attempts conditional restoration when:
 
 - The current price/weather plan is missing, malformed, uncovered or older than the configured maximum age.
 - The indoor sensor is missing, nonnumeric, not Celsius, too old, or outside the configured room bounds. A room reading at the maximum is a limit breach; the minimum itself is allowed.
@@ -59,4 +59,14 @@ Use advisory mode first and compare the reported tariffs, units, forecasts, COP 
 
 Automatic price recognition checks supported fields and explicit units; it never infers taxes/fees or substitutes another entity without selection. Unknown or conflicting formats require a user-selected custom mapping. Source fetch timestamps remain authoritative, including existing custom timestamp names. Forecast gaps are retained.
 
-A selected climate entity can provide its measured room temperature (not its target), using the same age and Celsius checks as a sensor. Selected HA hourly weather is obtained read-only; its source timestamp or HA report time is retained instead of stamping a new fetch time on cached source data. Source report time cannot prove the upstream provider's fetch age. Device names/models can come from the registry; thermal performance assumptions still need review against documentation. No price check, forecast request or configuration screen changes a thermostat.
+A selected climate entity can provide its measured room temperature (not its target), using the same age and Celsius checks as a sensor. Selected HA hourly weather is obtained read-only; its source timestamp or HA report time is retained instead of stamping a new fetch time on cached source data. Source report time cannot prove the upstream provider's fetch age. Device names/models can come from the registry; thermal performance assumptions still need review against documentation. Price checks, forecast requests and ordinary configuration screens do not change a thermostat. Only the explicitly confirmed functional test sends device commands during configuration.
+
+## Temperature timeouts and functional tests (0.6)
+
+The default maximum room-reading age is 1800 seconds. A timeout while armed sends Off to mapped supported sources and pauses control. Its recovery records contain Off-only intent, so a retry/restart does not restore an earlier Heat setting after this timeout. Unavailable devices or service/storage failures can still leave shutdown pending: the status and diagnostics identify recovery, and a user must check the device when acknowledgement is absent. Manual changes are preserved.
+
+The explicit alternative, Keep last-known cheapest, retains the cheapest single source saved during fresh validated operation and continues the bounded schedule target through its own thermostat. An old numeric room reading is explicitly exempted from the age check for that fallback; missing/invalid/future readings are not. Fresh price/weather coverage, temperature bounds, supported modes, acknowledgements and manual override remain required. Other blockers stop this fallback with Off-only recovery. Restart never rearms control.
+
+Configure → Test heating is a separate, explicitly confirmed live test. The integration must be saved and paused first, without pending ownership. Submitted mappings and room/device limits are checked before commands. The test journals original state, checks Off/Heat/two distinct temperature targets/Off, waits for state acknowledgements, then conditionally restores original modes/targets. A user/automation change aborts further writes to that source. Restoration failures remain journaled and block arming. A test can briefly start heating; state feedback is not a measurement of physical heat output.
+
+The dashboard retains estimated room-based advice after room expiry. When economic inputs fail it can show last-known advice, visibly marked cached. Cached data and history never satisfy current control readiness. The two past hours represent recorded advice, not a recorder of device operation; unrecorded periods are shown as unknown.

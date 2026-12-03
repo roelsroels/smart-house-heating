@@ -102,7 +102,7 @@ A single available hourly `weather.*` entity is selected during new setup. The r
 | Setback target | `16 °C` |
 | Minimum / maximum | `12 °C` / `24 °C` |
 | Indoor temperature entity | Optional for advice; required for control, Celsius only |
-| Maximum indoor report age | `300` seconds |
+| Maximum indoor report age | `1800` seconds (30 minutes) |
 
 Require `minimum <= setback <= comfort <= maximum`. Choose values that also fit the actual thermostats' temperature ranges and supported target step. A thermostat already outside your configured bounds prevents control; the integration does not silently clamp or override it.
 
@@ -195,3 +195,11 @@ Open **Advanced metrics** when you want the detail table. It groups current inpu
 Source characteristics, entity mappings, schedules and safety constraints are edited in **Settings → Devices & services → Smart house heating → Configure**, not in this read-only detail table. The dashboard's own visual editor controls only card presentation and its optional control button.
 
 The Forward plan entity retains its timestamped `slots` and explained `switches` attributes for other dashboards. It also exposes whitelisted source profiles, current inputs, metric provenance, control status and expiry metadata. Large data attributes are excluded from normal recorder history.
+
+## Test heating and room-reading timeout
+
+Open Configure → Test heating. Pause autonomous control first, tick the explicit permission checkbox, and run the test. It accesses the submitted entities, checks room/device limits and exercises Heat/Off/temperature services with acknowledgement waits. Results name the entity, the failing action and suggested fixes, including unavailable devices, unsupported modes/ranges/steps, competing automations and pending restoration. A saved integration is required for recovery records. Prices are inspected but an economic forecast is not required for this bounded device test.
+
+Under Heating mode, choose the room-timeout response: turn all sources off and pause (default), or stay autonomous on the last-known cheapest source. The latter requires a previously valid numeric reading and cheapest-source decision; other failures still stop it. The default age is 1800 seconds under Advanced → Control limits. Existing saved limits remain as configured.
+
+The planning bar includes the previous two recorded advice hours alongside up to 24 future/current slots. The past is muted, missing history is hatched, and history is retained across reloads. It does not claim which equipment actually ran. Last-known plans remain visible after missing/stale economic inputs with a cached warning and blocked Enable; this display is separate from fresh current advice.

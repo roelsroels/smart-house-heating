@@ -21,6 +21,7 @@ def input_issues(
     min_temperature,
     max_temperature,
     max_indoor_age_seconds,
+    allow_stale_indoor=False,
 ):
     problems = []
     if prices_fresh is not True:
@@ -38,7 +39,10 @@ def input_issues(
                 "A reported Celsius room temperature is required for control.",
             )
         )
-    elif not -5 <= (now - indoor_updated_at).total_seconds() <= max_indoor_age_seconds:
+    elif (now - indoor_updated_at).total_seconds() < -5 or (
+        not allow_stale_indoor
+        and (now - indoor_updated_at).total_seconds() > max_indoor_age_seconds
+    ):
         problems.append(
             issue(
                 "stale_indoor_temperature",

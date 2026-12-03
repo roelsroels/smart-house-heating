@@ -4,7 +4,7 @@ import asyncio
 import logging
 import math
 from collections import deque
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 
 from homeassistant.components import persistent_notification
@@ -125,7 +125,11 @@ class HAClimateAdapter:
     async def write_state(self, entity_id, mode, target):
         snapshot = await self.read(entity_id)
         if (
-            not SafeController._snapshot_usable(snapshot, entity_id, allow_off=True)
+            snapshot is None
+            or not snapshot.available
+            or snapshot.hvac_mode not in ("heat", "off")
+            or mode == "heat"
+            and not SafeController._snapshot_usable(snapshot, entity_id, allow_off=True)
             or mode not in snapshot.hvac_modes
             or mode not in ("heat", "off")
         ):
@@ -184,9 +188,19 @@ class HeatingCoordinator(DataUpdateCoordinator):
         self._closing = False
         self._provider_failures = 0
         self._provider_error = None
+        self._last_cheapest = None
+        self.last_advice = None
+        self.last_advice_inputs = None
+        self.history = []
+        self.history_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.history")
+        self._test_entities = set()
+        self._test_task = None
 
     async def async_initialize(self):
         journal = await self.store.async_load()
+        history = await self.history_store.async_load()
+        if isinstance(history, list):
+            self.history = [item for item in history if isinstance(item, dict)][-3:]
         self.controller = SafeController(
             self.adapter,
             journal=journal,
@@ -256,27 +270,34 @@ class HeatingCoordinator(DataUpdateCoordinator):
         if updated > now + timedelta(minutes=5):
             raise ValueError("Electricity source fetch timestamp is in the future")
         if self.settings.boiler:
-            gas = self.hass.states.get(options.get("gas_price_entity_id", ""))
-            value = finite(gas.state) if gas else None
-            if value is None:
-                raise ValueError("Gas price sensor is unavailable or not numeric")
-            unit = check_unit(gas, options["gas_price_factor"], gas=True)
-            if unit:
-                raise ValueError(unit[1])
-            gas_fetched, _ = data_timestamp(
-                gas, options.get("gas_fetched_at_attribute", "fetched_at")
-            )
-            if gas_fetched > now + timedelta(minutes=5):
-                raise ValueError("Gas price report timestamp is in the future")
-            # Gas tariffs commonly update once daily. Their independent age
-            # bound is max_gas_carry_hours, not electricity's polling interval.
-            # Anchor to the actual report so a rebuild cannot extend validity.
-            # The planner labels every hour after this first hour estimated.
-            start = gas_fetched.replace(minute=0, second=0, microsecond=0)
-            gas_points = (
-                PricePoint(start, start + timedelta(hours=1), value * options["gas_price_factor"]),
-            )
+            try:
+                gas_points = self._local_gas(now, options)
+                if self.last_error == "invalid_gas_price":
+                    self.last_error = self._provider_error
+            except ValueError, TypeError, KeyError:
+                self.last_error = "invalid_gas_price"
         return Forecast(tuple(points), gas_points, tuple(weather), updated, weather_fetched_at)
+
+    def _local_gas(self, now, options):
+        gas = self.hass.states.get(options.get("gas_price_entity_id", ""))
+        value = finite(gas.state) if gas else None
+        if value is None:
+            raise ValueError("Gas price sensor is unavailable or not numeric")
+        unit = check_unit(gas, options["gas_price_factor"], gas=True)
+        if unit:
+            raise ValueError(unit[1])
+        gas_fetched, _ = data_timestamp(gas, options.get("gas_fetched_at_attribute", "fetched_at"))
+        if gas_fetched > now + timedelta(minutes=5):
+            raise ValueError("Gas price report timestamp is in the future")
+        # Gas tariffs commonly update once daily. Their independent age
+        # bound is max_gas_carry_hours, not electricity's polling interval.
+        # Anchor to the actual report so a rebuild cannot extend validity.
+        # The planner labels every hour after this first hour estimated.
+        start = gas_fetched.replace(minute=0, second=0, microsecond=0)
+        gas_points = (
+            PricePoint(start, start + timedelta(hours=1), value * options["gas_price_factor"]),
+        )
+        return gas_points
 
     async def _async_update_data(self):
         if self._closing:
@@ -367,17 +388,35 @@ class HeatingCoordinator(DataUpdateCoordinator):
             "origin": origin,
             "generated_at": now,
         }
-        self.plan = build_plan(
-            self.settings,
-            self.forecast,
-            now,
-            inside,
-        )
+        self.plan = build_plan(self.settings, self.forecast, now, inside)
+        if self.plan.slots:
+            self.last_advice = self.plan
+            self.last_advice_inputs = dict(self.planning_inputs)
+            record = asdict(self.plan.slots[0])
+            record.update(start=record["start"].isoformat(), end=record["end"].isoformat())
+            cutoff = (now - timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+            history = [
+                item
+                for item in self.history
+                if isinstance(item.get("start"), str)
+                and item["start"] != record["start"]
+                and item["start"] >= cutoff.isoformat()
+            ]
+            history = sorted([*history, record], key=lambda item: item["start"])[-3:]
+            if history != self.history:
+                self.history = history
+                try:
+                    await self.history_store.async_save(history)
+                except OSError:
+                    _LOGGER.debug("Could not save advisory history")
 
     async def async_state_changed(self, event):
         if self._closing:
             return
-        if event.data["entity_id"] in self.mapped_entities:
+        if (
+            event.data["entity_id"] in self.mapped_entities
+            or event.data["entity_id"] in self._test_entities
+        ):
             entity_id = event.data["entity_id"]
             snapshot = self.adapter.snapshot_from_state(entity_id, event.data.get("new_state"))
             if snapshot is None:
@@ -397,6 +436,8 @@ class HeatingCoordinator(DataUpdateCoordinator):
             manual = bool(
                 changed_control and (state.context.user_id or state.context.parent_id) and not own
             )
+            if self.controller.testing and manual:
+                self.controller.test_manual_entities.add(entity_id)
             await self.controller.async_external_change(
                 snapshot, now=datetime.now(UTC), own_command=own, manual_command=manual
             )
@@ -439,19 +480,59 @@ class HeatingCoordinator(DataUpdateCoordinator):
             and timedelta(minutes=-5) <= now - self.forecast.prices_fetched_at <= max_age
             and timedelta(minutes=-5) <= now - self.forecast.weather_fetched_at <= max_age
         )
-        return control_readiness(
+        report = control_readiness(
             self.hass,
             self.options,
             now=now,
             prices_fresh=fresh,
             settings=self.settings,
             recovery_pending=not self.controller.armed and self.controller.recovery_pending,
+            allow_stale_indoor=self._temperature_fallback(now),
+        )
+        if self.controller.testing or self._test_task and not self._test_task.done():
+            report["ready"] = False
+            report["issues"].append(
+                {
+                    "code": "testing",
+                    "entity_id": None,
+                    "message": "Heating test is running; wait for its results and restoration before enabling control.",
+                }
+            )
+        return report
+
+    def _temperature_fallback(self, now):
+        inside, updated = self.indoor()
+        return bool(
+            self.controller
+            and self.controller.armed
+            and self.options.get("temperature_timeout_action") == "keep_cheapest"
+            and self._last_cheapest in self.mapped_entities
+            and inside is not None
+            and updated is not None
+            and (now - updated).total_seconds() > self.options["indoor_max_age_seconds"]
         )
 
     async def _control(self, now):
+        inside, updated = self.indoor()
+        timed_out = (
+            inside is None
+            or updated is None
+            or not -5 <= (now - updated).total_seconds() <= self.options["indoor_max_age_seconds"]
+        )
+        fallback = self._temperature_fallback(now)
+        if timed_out and not fallback:
+            await self.controller.async_stop_sources(
+                self.mapped_entities, "temperature_timeout_off", now=now
+            )
+            return
         ready = self.readiness(now)
         if not ready["ready"]:
-            await self.controller.async_disarm(ready["issues"][0]["code"], now=now)
+            if timed_out:
+                await self.controller.async_stop_sources(
+                    self.mapped_entities, "temperature_fallback_blocked", now=now
+                )
+            else:
+                await self.controller.async_disarm(ready["issues"][0]["code"], now=now)
             return
         slot = self.plan.slots[0] if self.plan and self.plan.slots else None
         selected = []
@@ -459,6 +540,22 @@ class HeatingCoordinator(DataUpdateCoordinator):
             for kind, source in (("hp", self.settings.heat_pump), ("gas", self.settings.boiler)):
                 if source and source.climate_entity_id and slot.strategy in (kind, "hybrid"):
                     selected.append(source.climate_entity_id)
+        if fallback:
+            selected = [self._last_cheapest]
+        elif slot:
+            candidates = [
+                (slot.hp_heat_price, self.settings.heat_pump),
+                (slot.gas_heat_price, self.settings.boiler),
+            ]
+            candidates = [
+                (cost, source)
+                for cost, source in candidates
+                if cost is not None and source and source.climate_entity_id
+            ]
+            if candidates:
+                self._last_cheapest = min(
+                    candidates, key=lambda pair: (pair[0], pair[1].kind != "gas")
+                )[1].climate_entity_id
         complete_mapping = all(
             s.climate_entity_id for s in (self.settings.heat_pump, self.settings.boiler) if s
         )
@@ -477,11 +574,17 @@ class HeatingCoordinator(DataUpdateCoordinator):
             indoor_temperature=inside,
             indoor_updated_at=updated,
             max_indoor_age_seconds=self.options["indoor_max_age_seconds"],
+            allow_stale_indoor=fallback,
+            ignore_dwell=fallback,
         )
+        if fallback and self.controller.armed:
+            self.controller.reason = "temperature_fallback"
 
     async def async_arm(self, context=None):
         if self._closing:
             return
+        if self.controller.testing or self._test_task and not self._test_task.done():
+            raise HomeAssistantError("Wait for the heating test and restoration to finish.")
         if (
             self.options.get("control_mode") != "autonomous"
             or self.options.get("autonomous_confirmed") is not True
@@ -515,6 +618,90 @@ class HeatingCoordinator(DataUpdateCoordinator):
                 notification_id=f"{DOMAIN}_{self.entry.entry_id}_autonomous",
             )
 
+    async def async_test_controls(self, data, context=None):
+        """Use submitted mappings, explicitly, while normal control stays paused."""
+        from .config_flow import validate_config
+        from .input_validation import mapping_report
+
+        data = validate_config(data)
+        settings = Settings.from_mapping(data)
+        sources = settings.sources
+        entities = [source.climate_entity_id for source in sources]
+        report = mapping_report(self.hass, data, datetime.now(UTC))
+        results = ["Input check: " + message for message in report["issues"]]
+        inside, updated = indoor_reading(self.hass, data)
+        results.append(
+            "Room temperature: "
+            + (
+                f"{inside:g} °C read successfully."
+                if inside is not None
+                else "unavailable. Select a readable Celsius sensor or measured climate temperature."
+            )
+        )
+        from .checks import input_issues
+
+        room_issues = input_issues(
+            now=datetime.now(UTC),
+            prices_fresh=True,
+            indoor_temperature=inside,
+            indoor_updated_at=updated,
+            min_temperature=settings.min_temperature,
+            max_temperature=settings.max_temperature,
+            max_indoor_age_seconds=data["indoor_max_age_seconds"],
+        )
+        if room_issues:
+            return (
+                results
+                + [problem["message"] for problem in room_issues]
+                + ["No heating commands sent. Fix the room measurement or limits and test again."]
+            )
+        if not entities or any(not eid for eid in entities):
+            return results + [
+                "Map a climate entity for every enabled source before testing heating commands. No commands sent."
+            ]
+        for entry in (
+            self.hass.config_entries.async_entries(DOMAIN) if self.hass.config_entries else []
+        ):
+            if entry.entry_id != self.entry.entry_id:
+                other = {**entry.data, **entry.options}
+                if set(entities) & {
+                    other.get("heat_pump_entity_id"),
+                    other.get("boiler_entity_id"),
+                }:
+                    return results + [
+                        "A test entity belongs to another Smart house heating zone. Use distinct mappings; no commands sent."
+                    ]
+        self._test_task = asyncio.current_task()
+        self._test_entities = set(entities)
+        previous_context = self.adapter.context
+        self.adapter.context = context
+        self._publish_plan()
+        extra = self._test_entities - set(self.mapped_entities)
+        unsub = (
+            async_track_state_change_event(self.hass, list(extra), self.async_state_changed)
+            if extra
+            else lambda: None
+        )
+        try:
+            async with self._tick_lock:
+                if self._closing:
+                    return ["Integration is unloading. No commands sent."]
+                results += await self.controller.async_test_sources(
+                    entities,
+                    settings.target_temperature,
+                    settings.min_temperature,
+                    settings.max_temperature,
+                )
+        finally:
+            unsub()
+            self._test_entities.clear()
+            self._test_task = None
+            self.adapter.context = previous_context
+            self._publish_plan()
+        return results + [
+            "State acknowledgements confirm HA control, not physical heat output. Check the actual devices if results disagree."
+        ]
+
     async def async_pause(self):
         await self.controller.async_disarm()
         if not self._closing:
@@ -522,6 +709,8 @@ class HeatingCoordinator(DataUpdateCoordinator):
 
     async def async_close(self):
         self._closing = True
+        if self._test_task and not self._test_task.done():
+            self._test_task.cancel()
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._unsubscribers.clear()

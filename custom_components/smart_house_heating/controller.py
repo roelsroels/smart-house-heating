@@ -59,6 +59,8 @@ class _OwnedTarget:
     original_mode: str = "heat"
     last_mode: str = "heat"
     previous_mode: str = "heat"
+    stop_only: bool = False
+    hold_stop: bool = False
 
 
 def _finite(value: Any) -> bool:
@@ -94,6 +96,8 @@ class SafeController:
         self.adapter = adapter
         self.autonomous = autonomous
         self.armed = False
+        self.testing = False
+        self.test_manual_entities = set()
         self.reason = "advisory"
         self.last_error: str | None = None
         self._lock = asyncio.Lock()
@@ -126,6 +130,8 @@ class SafeController:
                     "previous": item.previous,
                     "pending_until": item.pending_until.isoformat(),
                     "restoring": item.restoring,
+                    **({"stop_only": True} if item.stop_only else {}),
+                    **({"hold_stop": True} if item.hold_stop else {}),
                     **(
                         {
                             "original_mode": item.original_mode,
@@ -155,7 +161,12 @@ class SafeController:
             modes = [raw.get(f"{key}_mode", "heat") for key in ("original", "last", "previous")]
             for key, mode in zip(("original", "last", "previous"), modes, strict=True):
                 if mode not in ("heat", "off") or not (
-                    _finite(raw.get(key)) or mode == "off" and raw.get(key) is None
+                    _finite(raw.get(key))
+                    or mode == "off"
+                    and raw.get(key) is None
+                    or raw.get("stop_only") is True
+                    and key == "previous"
+                    and raw.get(key) is None
                 ):
                     raise ValueError("Invalid journal temperature or mode")
             try:
@@ -166,6 +177,10 @@ class SafeController:
                 raise ValueError("Journal timestamps must include a timezone")
             if not isinstance(raw.get("restoring", False), bool):
                 raise ValueError("Invalid journal recovery state")
+            if not isinstance(raw.get("hold_stop", False), bool):
+                raise ValueError("Invalid stop acknowledgement flag")
+            if not isinstance(raw.get("stop_only", False), bool):
+                raise ValueError("Invalid stop recovery flag")
             self._owned[entity_id] = _OwnedTarget(
                 raw["original"],
                 raw["last"],
@@ -173,6 +188,8 @@ class SafeController:
                 pending_until,
                 raw.get("restoring", False),
                 *modes,
+                raw.get("stop_only", False),
+                raw.get("hold_stop", False),
             )
         if self._owned:
             self.reason = "restart_recovery"
@@ -302,7 +319,9 @@ class SafeController:
         prices_fresh: bool,
         indoor_temperature: float | None,
         indoor_updated_at: datetime | None,
-        max_indoor_age_seconds: float = 300,
+        max_indoor_age_seconds: float = 1800,
+        allow_stale_indoor: bool = False,
+        ignore_dwell: bool = False,
     ) -> None:
         """Validate inputs, then apply a plan through existing thermostats.
 
@@ -356,6 +375,7 @@ class SafeController:
                 min_temperature=min_temperature,
                 max_temperature=max_temperature,
                 max_indoor_age_seconds=max_indoor_age_seconds,
+                allow_stale_indoor=allow_stale_indoor,
             )
             if problems:
                 await self._disarm(problems[0]["code"], now)
@@ -407,7 +427,8 @@ class SafeController:
                 selection = frozenset(selected_entities)
                 held_for_dwell = False
                 if (
-                    selection
+                    not ignore_dwell
+                    and selection
                     and self._selection
                     and selection != self._selection
                     and self._last_switch is not None
@@ -531,6 +552,9 @@ class SafeController:
                 snapshot = await self.adapter.read(entity_id)
                 if snapshot is None or not snapshot.available:
                     continue
+                if item.stop_only:
+                    await self._restore_stop(entity_id, item, snapshot, now)
+                    continue
                 if (
                     item.original_mode != "heat"
                     or item.last_mode != "heat"
@@ -633,3 +657,250 @@ class SafeController:
         confirmed = await self.adapter.read(entity_id)
         if confirmed and self._state_matches(confirmed, item.original_mode, item.original):
             await self._forget(entity_id)
+
+    async def async_stop_sources(self, entities, reason, *, now=None):
+        """Stop mapped heating after telemetry loss; recovery can only retry Off."""
+        now = now or datetime.now(UTC)
+        async with self._lock:
+            self.armed = False
+            self.reason = reason
+            self._selection = None
+            self._last_switch = None
+            for eid in entities:
+                if not self._entity_id_valid(eid):
+                    continue
+                snapshot = await self.adapter.read(eid)
+                old = self._owned.get(eid)
+                if snapshot and old and not self._expected(snapshot, old, now):
+                    await self._forget(eid)
+                    continue  # Preserve an intervening manual change.
+                if snapshot and snapshot.hvac_mode not in ("heat", "off", "unavailable", "unknown"):
+                    continue
+                previous = (
+                    snapshot
+                    if snapshot and snapshot.hvac_mode in ("heat", "off")
+                    else self._observed.get(eid)
+                )
+                hold_stop = bool(
+                    old
+                    and old.last_mode == "heat"
+                    and now <= old.pending_until
+                    and (not snapshot or not self._state_matches(snapshot, old.last_mode, old.last))
+                )
+                item = _OwnedTarget(
+                    None,
+                    None,
+                    old.last
+                    if hold_stop
+                    else previous.target_temperature
+                    if previous
+                    else old.last
+                    if old
+                    else None,
+                    now + self._acknowledgement,
+                    original_mode="off",
+                    last_mode="off",
+                    previous_mode=old.last_mode
+                    if hold_stop
+                    else previous.hvac_mode
+                    if previous and previous.hvac_mode in ("heat", "off")
+                    else old.last_mode
+                    if old
+                    else "off",
+                    stop_only=True,
+                    hold_stop=hold_stop,
+                )
+                self._owned[eid] = item
+                try:
+                    await self.adapter.save_journal(self.journal)
+                except Exception as err:
+                    # No new command without durable intent. Don't restore Heat.
+                    self.last_error = type(err).__name__
+                    continue
+            self._observed.clear()
+            await self._restore(now)
+
+    async def _restore_stop(self, eid, item, snapshot, now):
+        if snapshot.hvac_mode == "off":
+            if item.hold_stop and now <= item.pending_until:
+                if not item.restoring:
+                    self._owned[eid] = replace(item, restoring=True)
+                    await self.adapter.save_journal(self.journal)
+                    await self.adapter.write_state(eid, "off", None)
+                return
+            await self._forget(eid)
+            return
+        if not (
+            snapshot.hvac_mode == item.previous_mode
+            and snapshot.target_temperature is None
+            and item.previous is None
+            or self._state_matches(snapshot, item.previous_mode, item.previous)
+            or self._expected(snapshot, item, now)
+        ):
+            await self._forget(eid)
+            return
+        await self.adapter.save_journal(self.journal)
+        await self.adapter.write_state(eid, "off", None)
+        confirmed = await self.adapter.read(eid)
+        if (
+            confirmed
+            and confirmed.hvac_mode == "off"
+            and not (item.hold_stop and now <= item.pending_until)
+        ):
+            await self._forget(eid)
+
+    async def async_test_sources(
+        self, entities, target, minimum, maximum, *, acknowledgement_seconds=15
+    ):
+        """Explicit, bounded device exercise with journaled conditional restoration."""
+        results = []
+        async with self._lock:
+            if self.armed or self._owned or self.testing:
+                return [
+                    "Pause autonomous control and finish pending recovery before running a heating test."
+                ]
+            if not entities:
+                return ["No heating sources were mapped; no commands sent."]
+            self.testing = True
+            self.last_error = None
+            self.test_manual_entities.clear()
+            self.reason = "testing"
+            try:
+                # Validate every mapping before the first heating command.
+                snapshots = {}
+                targets = {}
+                for eid in entities:
+                    snapshot = await self.adapter.read(eid)
+                    problems = climate_issues(
+                        snapshot, [("test target", target)], minimum, maximum, eid, autonomous=True
+                    )
+                    if problems:
+                        results.extend(p["message"] for p in problems)
+                        continue
+                    step = snapshot.target_step or 1.0
+                    other = (
+                        target - step
+                        if target - step >= max(minimum, snapshot.min_temperature)
+                        else target + step
+                    )
+                    problems = climate_issues(
+                        snapshot,
+                        [("second test target", other)],
+                        minimum,
+                        maximum,
+                        eid,
+                        autonomous=True,
+                    )
+                    if problems:
+                        results.extend(p["message"] for p in problems)
+                        continue
+                    snapshots[eid], targets[eid] = snapshot, other
+                if len(snapshots) != len(entities):
+                    return results + [
+                        "No commands sent. Fix the entity mappings, supported Heat/Off modes or target limits shown above."
+                    ]
+                for eid, initial in snapshots.items():
+                    try:
+                        for label, mode, temperature in (
+                            ("Off", "off", None),
+                            ("Heat", "heat", target),
+                            ("Temperature setting", "heat", targets[eid]),
+                            ("Off after Heat", "off", None),
+                        ):
+                            if eid in self.test_manual_entities:
+                                if eid in self._owned:
+                                    await self._forget(eid)
+                                raise RuntimeError("Manual device change detected; test stopped")
+                            before = await self.adapter.read(eid)
+                            if not self._snapshot_usable(before, eid, allow_off=True):
+                                raise RuntimeError(
+                                    "Device became unavailable or lost its supported temperature/mode information"
+                                )
+                            item = self._owned.get(eid)
+                            if item and not self._expected(before, item, datetime.now(UTC)):
+                                await self._forget(eid)
+                                raise RuntimeError(
+                                    "Another user or automation changed the device; its change was preserved"
+                                )
+                            # Off is also journaled when it already matches, so
+                            # later stages still retain the original Heat target.
+                            if item is None:
+                                self._owned[eid] = _OwnedTarget(
+                                    initial.target_temperature,
+                                    before.target_temperature,
+                                    before.target_temperature,
+                                    datetime.now(UTC),
+                                    original_mode=initial.hvac_mode,
+                                    last_mode=before.hvac_mode,
+                                    previous_mode=before.hvac_mode,
+                                )
+                                await self.adapter.save_journal(self.journal)
+                            await self._write(
+                                eid, before, temperature, datetime.now(UTC), mode=mode
+                            )
+                            async with asyncio.timeout(acknowledgement_seconds):
+                                while True:
+                                    current = await self.adapter.read(eid)
+                                    if current and self._state_matches(current, mode, temperature):
+                                        break
+                                    if current and not self._expected(
+                                        current, self._owned[eid], datetime.now(UTC)
+                                    ):
+                                        await self._forget(eid)
+                                        raise RuntimeError(
+                                            "Device changed externally; check competing automations"
+                                        )
+                                    await asyncio.sleep(0.2)
+                            results.append(f"{eid}: {label} acknowledged by Home Assistant.")
+                    except Exception as err:
+                        results.append(
+                            f"{eid}: test failed at {label} ({type(err).__name__}: {err}). Check device availability, its HA integration, supported modes and competing automations."
+                        )
+                        break
+                    finally:
+                        if (
+                            initial.hvac_mode == "off"
+                            and _finite(initial.target_temperature)
+                            and eid in self._owned
+                            and eid not in self.test_manual_entities
+                        ):
+                            current = await self.adapter.read(eid)
+                            if (
+                                current
+                                and self._expected(current, self._owned[eid], datetime.now(UTC))
+                                and not climate_issues(
+                                    current,
+                                    [("original target", initial.target_temperature)],
+                                    minimum,
+                                    maximum,
+                                    eid,
+                                    autonomous=True,
+                                )
+                            ):
+                                try:
+                                    await self._write(
+                                        eid,
+                                        current,
+                                        initial.target_temperature,
+                                        datetime.now(UTC),
+                                        mode="heat",
+                                    )
+                                except Exception as err:
+                                    results.append(
+                                        f"{eid}: inactive target restoration failed ({type(err).__name__}); check the device target."
+                                    )
+                        if eid in self.test_manual_entities and eid in self._owned:
+                            await self._forget(eid)
+                        await self._restore(datetime.now(UTC))
+                        if eid in self._owned:
+                            results.append(
+                                f"{eid}: restoration pending. Check the physical thermostat; recovery will retry and control cannot be enabled yet."
+                            )
+                        else:
+                            results.append(
+                                f"{eid}: original mode/active target restored, or an external change preserved."
+                            )
+            finally:
+                self.testing = False
+                self.reason = "test_finished" if not self._owned else "test_recovery_pending"
+        return results

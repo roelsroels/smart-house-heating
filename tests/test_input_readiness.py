@@ -238,13 +238,13 @@ async def test_readiness_lists_all_reported_failures_without_services(home):
     home.states.async_set(airco.entity_id, "heat", {**airco.attributes, "min_temp": 18})
     nest = home.states.get("climate.nest")
     home.states.async_set(nest.entity_id, "off", nest.attributes)
-    home.states.get("sensor.room").last_reported = NOW - timedelta(seconds=301)
+    home.states.get("sensor.room").last_reported = NOW - timedelta(seconds=1801)
     with patch.object(type(home.services), "async_call", AsyncMock()) as calls:
         report = control_readiness(home, options(), now=NOW, prices_fresh=True)
     assert not report["ready"]
     messages = "\n".join(i["message"] for i in report["issues"])
     assert "setback 16" in messages and "18–30" in messages
-    assert "climate.nest is off" not in messages and "300-second" in messages
+    assert "climate.nest is off" not in messages and "1800-second" in messages
     assert {i["code"] for i in report["issues"]} >= {
         "entity_temperature_limits",
         "stale_indoor_temperature",
