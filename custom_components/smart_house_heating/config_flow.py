@@ -14,7 +14,12 @@ from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN
 from .ha_inputs import hourly_weather_entities, source_details, suggest_room
-from .input_validation import detect_price_mapping, mapping_report, unit_factor
+from .input_validation import (
+    detect_price_mapping,
+    mapping_report,
+    resolve_price_options,
+    unit_factor,
+)
 from .models import ScheduleWindow, Settings, finite_number
 from .readiness import control_readiness, schedule_summary
 
@@ -291,6 +296,11 @@ def ui_schema(name, values):
 
 def suggested_values(hass, section, data):
     values = dict(data)
+    if section == "custom_prices" and values.get("price_format") == "automatic":
+        try:
+            values = resolve_price_options(hass, values)
+        except ValueError:
+            pass
     if section == "room":
         values = suggest_room(hass, values)
         states = [
@@ -747,7 +757,11 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
                 self._review_data = data
                 return await self.async_step_test_mapping()
         return self.async_show_form(
-            step_id="custom_prices", data_schema=ui_schema("custom_prices", data), errors=errors
+            step_id="custom_prices",
+            data_schema=ui_schema(
+                "custom_prices", suggested_values(self.hass, "custom_prices", data)
+            ),
+            errors=errors,
         )
 
     async def async_step_prices(self, user_input=None):
@@ -885,6 +899,15 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
                     "electricity_price_entity_id"
                 ) != self._schedule_context().get("electricity_price_entity_id"):
                     candidate["price_format"] = "automatic"
+                if section == "prices" and candidate.get(
+                    "gas_price_entity_id"
+                ) != self._schedule_context().get("gas_price_entity_id"):
+                    try:
+                        candidate["gas_price_factor"] = unit_factor(
+                            self.hass.states.get(candidate.get("gas_price_entity_id", "")), gas=True
+                        )
+                    except ValueError:
+                        pass  # The price check explains unsupported/missing units.
                 if section == "sources":
                     candidate = reuse_device_details(self.hass, candidate)
                     settings = Settings.from_mapping(candidate)

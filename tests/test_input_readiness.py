@@ -443,3 +443,15 @@ async def test_auto_current_only_and_unknown_units_do_not_create_forecasts(home)
     assert not mapping_report(home, config, NOW)["ok"]
     forecast(home, unit_of_measurement="unknown")
     assert not mapping_report(home, config, NOW)["ok"]
+
+
+async def test_auto_recognition_keeps_explicit_source_timestamp_mapping(home):
+    forecast(
+        home, fetched_at=NOW.isoformat(), provider_fetched=(NOW - timedelta(hours=2)).isoformat()
+    )
+    result = mapping_report(
+        home,
+        options(price_format="automatic", electricity_fetched_at_attribute="provider_fetched"),
+        NOW,
+    )
+    assert not result["ok"] and result["freshness_basis"] == "provider_fetched"
