@@ -13,7 +13,7 @@
 
 Compare electricity and gas heat costs, see a rolling heating plan, and optionally let Home Assistant adjust the setpoints of explicitly selected thermostats.
 
-**This integration starts in advisory mode. Installing or configuring it does not enable automatic heating control. The separate, confirmed **Test heating** action can briefly operate your mapped devices.** The integration does not discover or assume any heating-device interface. Keep your existing thermostat and equipment safety settings in place.
+**This integration starts in advisory mode. Installing or configuring it does not enable automatic heating control.** The separate, confirmed **Test heating** action can briefly operate your mapped devices. The integration does not discover or assume any heating-device interface. Keep your existing thermostat and equipment safety settings in place.
 
 ## Screenshots
 
