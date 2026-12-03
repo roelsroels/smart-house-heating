@@ -300,7 +300,11 @@ def build_dashboard_attributes(coordinator, *, now: datetime | None = None) -> d
     )
     metric(
         "weather_location",
-        {"provider": "Open-Meteo", "latitude": settings.latitude, "longitude": settings.longitude},
+        {
+            "provider": options.get("weather_entity_id") or "Open-Meteo",
+            "latitude": settings.latitude,
+            "longitude": settings.longitude,
+        },
         None,
         "profile",
         profile_section,

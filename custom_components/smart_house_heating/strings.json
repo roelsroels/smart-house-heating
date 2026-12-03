@@ -14,8 +14,8 @@
         }
       },
       "prices": {
-        "title": "Price mapping",
-        "description": "Choose your price sensors and the forecast fields they provide. All electricity values are compared in EUR/kWh; gas uses EUR/m³. Published next-day prices extend the forward plan automatically. Add a correction only for costs that are missing.",
+        "title": "Energy prices",
+        "description": "Choose your existing price sensors. Supported forecasts and units are recognised automatically. Confirm that your contract taxes and fees are included.",
         "data": {
           "electricity_price_entity_id": "Electricity price sensor",
           "gas_price_entity_id": "Gas price sensor",
@@ -23,101 +23,27 @@
         },
         "data_description": {
           "electricity_price_entity_id": "Select an existing sensor with your electricity price and, when available, published forecast prices.",
-          "gas_price_entity_id": "Select your gas price sensor when Gas/CV heating is included. Convert its value to EUR/m³.",
-          "prices_all_in_confirmed": "Check VAT, energy taxes, supplier charges and units before confirming. VAT-inclusive wholesale prices alone are not all-in prices."
-        },
-        "sections": {
-          "forecast_format": {
-            "name": "Forecast format and units",
-            "data": {
-              "electricity_price_attributes": "Forecast data names (comma separated)",
-              "electricity_start_key": "Start-time field name",
-              "electricity_end_key": "End-time field name",
-              "electricity_value_key": "Price field name",
-              "electricity_interval_minutes": "Price interval when no end time is supplied (minutes)",
-              "electricity_price_factor": "Electricity unit conversion factor",
-              "gas_price_factor": "Gas unit conversion factor",
-              "electricity_fetched_at_attribute": "Electricity source fetch timestamp attribute",
-              "gas_fetched_at_attribute": "Gas source fetch timestamp attribute"
-            },
-            "data_description": {
-              "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast. Current-price-only mode requires explicit valid_from/valid_to or start/end; a quarter-hour tariff never fills an hour.",
-              "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
-              "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
-              "electricity_value_key": "The name used for the price in each forecast record, such as price.",
-              "electricity_interval_minutes": "Choose the actual length of one supplied price record, such as 15 or 60 minutes. Used only when its end time is missing.",
-              "electricity_price_factor": "1 for EUR/kWh; 0.01 for cents/kWh; 0.001 for EUR/MWh. Check your price sensor’s unit.",
-              "gas_price_factor": "1 for EUR/m³; 0.01 for cents/m³. A price per kWh needs conversion using your gas energy content.",
-              "electricity_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch.",
-              "gas_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch."
-            }
-          },
-          "tariff_details": {
-            "name": "Tariff corrections and freshness",
-            "data": {
-              "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
-              "gas_surcharge": "Additional gas correction (EUR/m³)",
-              "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
-              "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
-            },
-            "data_description": {
-              "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
-              "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
-              "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
-              "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
-            }
-          }
+          "gas_price_entity_id": "Your existing gas price, for example in EUR/m³.",
+          "prices_all_in_confirmed": "Check VAT, energy taxes and supplier charges. VAT-inclusive wholesale prices alone are not all-in prices."
         }
       },
       "room": {
-        "title": "Room and safety limits",
-        "description": "Set the room estimate, comfort temperature and operating limits. Automatic control needs a fresh indoor sensor in °C. Keep your thermostat and its frost and overheating protection enabled.",
+        "title": "Room temperature",
+        "description": "Choose a temperature sensor or use a thermostat’s measured room temperature. Set your comfort and setback temperatures.\n\nWeather: {weather_source}.",
         "data": {
           "target_temperature": "Continuous comfort target (°C)",
           "setback_temperature": "Setback temperature outside comfort periods (°C)",
-          "indoor_temperature_entity_id": "Indoor temperature sensor (required for control; °C)"
+          "indoor_temperature_entity_id": "Room temperature sensor or thermostat"
         },
         "data_description": {
           "target_temperature": "Comfort target when there are no schedule periods. Choose a value your thermostat supports.",
           "setback_temperature": "For the selected source outside comfort periods. Non-selected sources are switched Off. Keep this between the lower limit and comfort target.",
-          "indoor_temperature_entity_id": "Select the temperature sensor for this zone. Automatic control requires its readings in °C."
-        },
-        "sections": {
-          "safety": {
-            "name": "Temperature and freshness limits",
-            "data": {
-              "min_temperature": "Lower indoor safety limit (°C)",
-              "max_temperature": "Upper indoor safety limit (°C)",
-              "indoor_max_age_seconds": "Maximum indoor reading age (seconds)"
-            },
-            "data_description": {
-              "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
-              "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
-              "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time."
-            }
-          },
-          "room_estimate": {
-            "name": "Advanced room estimates",
-            "data": {
-              "latitude": "Latitude for weather forecast",
-              "longitude": "Longitude for weather forecast",
-              "room_area_m2": "Room area (m²)",
-              "heat_loss_w_m2": "Heat loss at 20 °C difference (W/m²)",
-              "inside_temperature": "Indoor temperature for advice without a sensor (°C)"
-            },
-            "data_description": {
-              "latitude": "Used only to request the outdoor temperature forecast for this location.",
-              "longitude": "Used only to request the outdoor temperature forecast for this location.",
-              "room_area_m2": "Website example: 60 m². Enter the floor area heated by the sources in this zone.",
-              "heat_loss_w_m2": "Website example: 50 W/m² at a 20 °C indoor/outdoor difference. Use a building assessment or installer estimate.",
-              "inside_temperature": "Used for advice when no indoor sensor is selected. This fixed estimate cannot enable automatic control."
-            }
-          }
+          "indoor_temperature_entity_id": "Use an existing measurement in °C for this room. Required for autonomous heating."
         }
       },
       "sources": {
         "title": "Heating sources",
-        "description": "Map the climate entities for this zone. Autonomous control can start devices from Off; Heat and Off must be supported. Open a device profile for example figures and check the equipment documentation.",
+        "description": "Choose this room’s heating sources and their existing thermostats. Names and models come from HA where available. Review the example performance values under Advanced → Device profiles.",
         "data": {
           "heat_pump_enabled": "Include Heat pump (Airco)",
           "heat_pump_entity_id": "Heat pump (Airco) thermostat (optional for advice)",
@@ -129,52 +55,11 @@
           "heat_pump_entity_id": "Choose the existing Airco/heat-pump climate entity. Off is allowed; autonomous control can start it.",
           "boiler_enabled": "Include Gas/CV heating in the price comparison and plan.",
           "boiler_entity_id": "Select the existing Gas/CV heating thermostat. Leave blank for advice only. Map each device to one source and one zone."
-        },
-        "sections": {
-          "heat_pump_profile": {
-            "name": "Heat pump (Airco) · device profile",
-            "data": {
-              "heat_pump_name": "Heat pump (Airco) name",
-              "heat_pump_model": "Heat pump (Airco) make and model",
-              "heat_pump_capacity_kw": "Heat pump thermal capacity (kW)",
-              "cop_correction": "COP curve correction (%)"
-            },
-            "data_description": {
-              "heat_pump_name": "A recognizable name, such as Heat pump (Airco).",
-              "heat_pump_model": "Website example: Mitsubishi SCM40ZS-W. Check your device label or manual; this example does not verify your device or its specifications.",
-              "heat_pump_capacity_kw": "Website example: 4.5 kW of delivered heat, not electrical input. Check heating output in the device manual or with your installer.",
-              "cop_correction": "100% uses the website example curve; 90% lowers its COP estimate by 10%. Check against device documentation or measured performance."
-            }
-          },
-          "gas_profile": {
-            "name": "Gas/CV heating · device profile",
-            "data": {
-              "boiler_name": "Gas/CV heating name",
-              "boiler_model": "Gas/CV heating make and model",
-              "boiler_efficiency": "Gas/CV heating efficiency (fraction)",
-              "gas_energy_kwh_m3": "Gas energy content (kWh/m³)"
-            },
-            "data_description": {
-              "boiler_name": "A recognizable name, such as Gas/CV heating.",
-              "boiler_model": "Website example: Intergas 28/24A. Check your device label or manual; this example does not verify your device or its specifications.",
-              "boiler_efficiency": "Fraction: 0.90 = 90%. This is the website example; check device or installer documentation using the same energy basis as gas content.",
-              "gas_energy_kwh_m3": "Website example: 9.77 kWh per m³ of gas. Check energy content and units in your fuel or contract documentation."
-            }
-          },
-          "switching": {
-            "name": "Switching behaviour",
-            "data": {
-              "min_dwell_seconds": "Minimum source selection dwell (seconds)"
-            },
-            "data_description": {
-              "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately."
-            }
-          }
         }
       },
       "schedule": {
         "title": "Weekly comfort schedule",
-        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.\n\n{schedule_preview}",
+        "description": "Set comfort periods. Outside them, setback applies. With no periods, comfort applies continuously.\n\n{schedule_preview}",
         "menu_options": {
           "add_window": "Add a comfort period",
           "edit_window": "Edit a comfort period",
@@ -217,8 +102,8 @@
         "description": "The schedule could not be saved. Check the zone settings and comfort periods before saving again."
       },
       "test_mapping": {
-        "title": "Test mapping",
-        "description": "Read-only: no heating commands. Suggestions are never selected automatically.\n\n{results}",
+        "title": "Price check",
+        "description": "{results}",
         "data": {
           "action": "Next step"
         }
@@ -235,7 +120,7 @@
         }
       },
       "control": {
-        "title": "Autonomous heating",
+        "title": "Heating mode",
         "description": "**Choose who controls the heating.**\n\n**Advice only:** view prices and the plan.\n\n**Autonomous:** may start/stop mapped heaters and change target temperatures to follow the plan. Central Gas/CV heating can affect other rooms. Manual changes pause control.\n\nSaving does not start control. Enable it afterwards on the dashboard. It stays off after restart.",
         "data": {
           "control_mode": "Heating mode",
@@ -245,6 +130,127 @@
           "control_mode": "Start with advice; choose autonomous when your device mappings and schedule are correct.",
           "autonomous_confirmed": "Required for autonomous mode. Keep existing thermostat and equipment protections enabled."
         }
+      },
+      "custom_prices": {
+        "title": "Forecast format and units",
+        "data": {
+          "electricity_price_attributes": "Forecast data names (comma separated)",
+          "electricity_start_key": "Start-time field name",
+          "electricity_end_key": "End-time field name",
+          "electricity_value_key": "Price field name",
+          "electricity_interval_minutes": "Price interval when no end time is supplied (minutes)",
+          "electricity_price_factor": "Electricity unit conversion factor",
+          "gas_price_factor": "Gas unit conversion factor",
+          "electricity_fetched_at_attribute": "Electricity source fetch timestamp attribute",
+          "gas_fetched_at_attribute": "Gas source fetch timestamp attribute"
+        },
+        "data_description": {
+          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast. Current-price-only mode requires explicit valid_from/valid_to or start/end; a quarter-hour tariff never fills an hour.",
+          "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
+          "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
+          "electricity_value_key": "The name used for the price in each forecast record, such as price.",
+          "electricity_interval_minutes": "Choose the actual length of one supplied price record, such as 15 or 60 minutes. Used only when its end time is missing.",
+          "electricity_price_factor": "1 for EUR/kWh; 0.01 for cents/kWh; 0.001 for EUR/MWh. Check your price sensor’s unit.",
+          "gas_price_factor": "1 for EUR/m³; 0.01 for cents/m³. A price per kWh needs conversion using your gas energy content.",
+          "electricity_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch.",
+          "gas_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch."
+        },
+        "description": "Only for an unrecognised sensor format. Existing values are prefilled. Normally use Automatic recognition."
+      },
+      "tariff_details": {
+        "title": "Tariff corrections and freshness",
+        "data": {
+          "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
+          "gas_surcharge": "Additional gas correction (EUR/m³)"
+        },
+        "data_description": {
+          "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
+          "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included."
+        },
+        "description": "Leave at zero when your price sensors already include all contract charges."
+      },
+      "safety": {
+        "title": "Temperature and freshness limits",
+        "data": {
+          "min_temperature": "Lower indoor safety limit (°C)",
+          "max_temperature": "Upper indoor safety limit (°C)",
+          "indoor_max_age_seconds": "Maximum indoor reading age (seconds)",
+          "min_dwell_seconds": "Minimum source selection dwell (seconds)",
+          "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
+          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
+        },
+        "data_description": {
+          "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
+          "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
+          "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time.",
+          "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
+          "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
+          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
+        },
+        "description": "These limits remain active during autonomous heating. Device ranges and temperature steps are read directly from the thermostats."
+      },
+      "room_estimate": {
+        "title": "Advanced room estimates",
+        "data": {
+          "latitude": "Latitude for weather forecast",
+          "longitude": "Longitude for weather forecast",
+          "room_area_m2": "Room area (m²)",
+          "heat_loss_w_m2": "Heat loss at 20 °C difference (W/m²)",
+          "inside_temperature": "Indoor temperature for advice without a sensor (°C)",
+          "weather_entity_id": "HA weather forecast (optional)"
+        },
+        "data_description": {
+          "latitude": "Used only to request the outdoor temperature forecast for this location.",
+          "longitude": "Used only to request the outdoor temperature forecast for this location.",
+          "room_area_m2": "Website example: 60 m². Enter the floor area heated by the sources in this zone.",
+          "heat_loss_w_m2": "Website example: 50 W/m² at a 20 °C indoor/outdoor difference. Use a building assessment or installer estimate.",
+          "inside_temperature": "Used for advice when no indoor sensor is selected. This fixed estimate cannot enable automatic control.",
+          "weather_entity_id": "An HA weather entity with an hourly forecast. Leave empty for Open-Meteo. A single available hourly forecast is selected during new setup."
+        },
+        "description": "Weather uses the selected HA forecast or Open-Meteo at your HA location. Room area and heat loss are model estimates, not measured device data."
+      },
+      "heat_pump_profile": {
+        "title": "Heat pump (Airco) · device profile",
+        "data": {
+          "heat_pump_name": "Heat pump (Airco) name",
+          "heat_pump_model": "Heat pump (Airco) make and model",
+          "heat_pump_capacity_kw": "Heat pump thermal capacity (kW)",
+          "cop_correction": "COP curve correction (%)"
+        },
+        "data_description": {
+          "heat_pump_name": "A recognizable name, such as Heat pump (Airco).",
+          "heat_pump_model": "Website example: Mitsubishi SCM40ZS-W. Check your device label or manual; this example does not verify your device or its specifications.",
+          "heat_pump_capacity_kw": "Website example: 4.5 kW of delivered heat, not electrical input. Check heating output in the device manual or with your installer.",
+          "cop_correction": "100% uses the website example curve; 90% lowers its COP estimate by 10%. Check against device documentation or measured performance."
+        },
+        "description": "Adjust these example performance values for your device using its documentation."
+      },
+      "gas_profile": {
+        "title": "Gas/CV heating · device profile",
+        "data": {
+          "boiler_name": "Gas/CV heating name",
+          "boiler_model": "Gas/CV heating make and model",
+          "boiler_efficiency": "Gas/CV heating efficiency (fraction)",
+          "gas_energy_kwh_m3": "Gas energy content (kWh/m³)"
+        },
+        "data_description": {
+          "boiler_name": "A recognizable name, such as Gas/CV heating.",
+          "boiler_model": "Website example: Intergas 28/24A. Check your device label or manual; this example does not verify your device or its specifications.",
+          "boiler_efficiency": "Fraction: 0.90 = 90%. This is the website example; check device or installer documentation using the same energy basis as gas content.",
+          "gas_energy_kwh_m3": "Website example: 9.77 kWh per m³ of gas. Check energy content and units in your fuel or contract documentation."
+        },
+        "description": "Adjust these example values using your device and gas-supplier documentation."
+      },
+      "price_format": {
+        "title": "Price format",
+        "description": "Automatic recognises supported price forecasts and units. Custom preserves your manual field mapping.",
+        "data": {
+          "price_format": "Format"
+        }
+      },
+      "input_details": {
+        "title": "Input details",
+        "description": "{results}"
       }
     },
     "error": {
@@ -257,14 +263,12 @@
       "init": {
         "title": "Configure Smart house heating",
         "menu_options": {
-          "user": "Zone and prices",
-          "prices": "Price mapping",
-          "room": "Room and safety limits",
+          "room": "Room temperature",
           "sources": "Heating sources",
-          "schedule": "Weekly comfort schedule",
-          "test_mapping": "Test mapping",
-          "control_readiness": "Control readiness",
-          "control": "Autonomous control and permission"
+          "prices": "Energy prices",
+          "schedule": "Weekly schedule",
+          "control": "Heating mode",
+          "advanced": "Advanced"
         }
       },
       "user": {
@@ -280,8 +284,8 @@
         }
       },
       "prices": {
-        "title": "Price mapping",
-        "description": "Choose your price sensors and the forecast fields they provide. All electricity values are compared in EUR/kWh; gas uses EUR/m³. Published next-day prices extend the forward plan automatically. Add a correction only for costs that are missing.",
+        "title": "Energy prices",
+        "description": "Choose your existing price sensors. Supported forecasts and units are recognised automatically. Confirm that your contract taxes and fees are included.",
         "data": {
           "electricity_price_entity_id": "Electricity price sensor",
           "gas_price_entity_id": "Gas price sensor",
@@ -289,101 +293,27 @@
         },
         "data_description": {
           "electricity_price_entity_id": "Select an existing sensor with your electricity price and, when available, published forecast prices.",
-          "gas_price_entity_id": "Select your gas price sensor when Gas/CV heating is included. Convert its value to EUR/m³.",
-          "prices_all_in_confirmed": "Check VAT, energy taxes, supplier charges and units before confirming. VAT-inclusive wholesale prices alone are not all-in prices."
-        },
-        "sections": {
-          "forecast_format": {
-            "name": "Forecast format and units",
-            "data": {
-              "electricity_price_attributes": "Forecast data names (comma separated)",
-              "electricity_start_key": "Start-time field name",
-              "electricity_end_key": "End-time field name",
-              "electricity_value_key": "Price field name",
-              "electricity_interval_minutes": "Price interval when no end time is supplied (minutes)",
-              "electricity_price_factor": "Electricity unit conversion factor",
-              "gas_price_factor": "Gas unit conversion factor",
-              "electricity_fetched_at_attribute": "Electricity source fetch timestamp attribute",
-              "gas_fetched_at_attribute": "Gas source fetch timestamp attribute"
-            },
-            "data_description": {
-              "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast. Current-price-only mode requires explicit valid_from/valid_to or start/end; a quarter-hour tariff never fills an hour.",
-              "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
-              "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
-              "electricity_value_key": "The name used for the price in each forecast record, such as price.",
-              "electricity_interval_minutes": "Choose the actual length of one supplied price record, such as 15 or 60 minutes. Used only when its end time is missing.",
-              "electricity_price_factor": "1 for EUR/kWh; 0.01 for cents/kWh; 0.001 for EUR/MWh. Check your price sensor’s unit.",
-              "gas_price_factor": "1 for EUR/m³; 0.01 for cents/m³. A price per kWh needs conversion using your gas energy content.",
-              "electricity_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch.",
-              "gas_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch."
-            }
-          },
-          "tariff_details": {
-            "name": "Tariff corrections and freshness",
-            "data": {
-              "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
-              "gas_surcharge": "Additional gas correction (EUR/m³)",
-              "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
-              "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
-            },
-            "data_description": {
-              "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
-              "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included.",
-              "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
-              "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
-            }
-          }
+          "gas_price_entity_id": "Your existing gas price, for example in EUR/m³.",
+          "prices_all_in_confirmed": "Check VAT, energy taxes and supplier charges. VAT-inclusive wholesale prices alone are not all-in prices."
         }
       },
       "room": {
-        "title": "Room and safety limits",
-        "description": "Set the room estimate, comfort temperature and operating limits. Automatic control needs a fresh indoor sensor in °C. Keep your thermostat and its frost and overheating protection enabled.",
+        "title": "Room temperature",
+        "description": "Choose a temperature sensor or use a thermostat’s measured room temperature. Set your comfort and setback temperatures.\n\nWeather: {weather_source}.",
         "data": {
           "target_temperature": "Continuous comfort target (°C)",
           "setback_temperature": "Setback temperature outside comfort periods (°C)",
-          "indoor_temperature_entity_id": "Indoor temperature sensor (required for control; °C)"
+          "indoor_temperature_entity_id": "Room temperature sensor or thermostat"
         },
         "data_description": {
           "target_temperature": "Comfort target when there are no schedule periods. Choose a value your thermostat supports.",
           "setback_temperature": "For the selected source outside comfort periods. Non-selected sources are switched Off. Keep this between the lower limit and comfort target.",
-          "indoor_temperature_entity_id": "Select the temperature sensor for this zone. Automatic control requires its readings in °C."
-        },
-        "sections": {
-          "safety": {
-            "name": "Temperature and freshness limits",
-            "data": {
-              "min_temperature": "Lower indoor safety limit (°C)",
-              "max_temperature": "Upper indoor safety limit (°C)",
-              "indoor_max_age_seconds": "Maximum indoor reading age (seconds)"
-            },
-            "data_description": {
-              "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
-              "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
-              "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time."
-            }
-          },
-          "room_estimate": {
-            "name": "Advanced room estimates",
-            "data": {
-              "latitude": "Latitude for weather forecast",
-              "longitude": "Longitude for weather forecast",
-              "room_area_m2": "Room area (m²)",
-              "heat_loss_w_m2": "Heat loss at 20 °C difference (W/m²)",
-              "inside_temperature": "Indoor temperature for advice without a sensor (°C)"
-            },
-            "data_description": {
-              "latitude": "Used only to request the outdoor temperature forecast for this location.",
-              "longitude": "Used only to request the outdoor temperature forecast for this location.",
-              "room_area_m2": "Website example: 60 m². Enter the floor area heated by the sources in this zone.",
-              "heat_loss_w_m2": "Website example: 50 W/m² at a 20 °C indoor/outdoor difference. Use a building assessment or installer estimate.",
-              "inside_temperature": "Used for advice when no indoor sensor is selected. This fixed estimate cannot enable automatic control."
-            }
-          }
+          "indoor_temperature_entity_id": "Use an existing measurement in °C for this room. Required for autonomous heating."
         }
       },
       "sources": {
         "title": "Heating sources",
-        "description": "Map the climate entities for this zone. Autonomous control can start devices from Off; Heat and Off must be supported. Open a device profile for example figures and check the equipment documentation.",
+        "description": "Choose this room’s heating sources and their existing thermostats. Names and models come from HA where available. Review the example performance values under Advanced → Device profiles.",
         "data": {
           "heat_pump_enabled": "Include Heat pump (Airco)",
           "heat_pump_entity_id": "Heat pump (Airco) thermostat (optional for advice)",
@@ -395,52 +325,11 @@
           "heat_pump_entity_id": "Choose the existing Airco/heat-pump climate entity. Off is allowed; autonomous control can start it.",
           "boiler_enabled": "Include Gas/CV heating in the price comparison and plan.",
           "boiler_entity_id": "Select the existing Gas/CV heating thermostat. Leave blank for advice only. Map each device to one source and one zone."
-        },
-        "sections": {
-          "heat_pump_profile": {
-            "name": "Heat pump (Airco) · device profile",
-            "data": {
-              "heat_pump_name": "Heat pump (Airco) name",
-              "heat_pump_model": "Heat pump (Airco) make and model",
-              "heat_pump_capacity_kw": "Heat pump thermal capacity (kW)",
-              "cop_correction": "COP curve correction (%)"
-            },
-            "data_description": {
-              "heat_pump_name": "A recognizable name, such as Heat pump (Airco).",
-              "heat_pump_model": "Website example: Mitsubishi SCM40ZS-W. Check your device label or manual; this example does not verify your device or its specifications.",
-              "heat_pump_capacity_kw": "Website example: 4.5 kW of delivered heat, not electrical input. Check heating output in the device manual or with your installer.",
-              "cop_correction": "100% uses the website example curve; 90% lowers its COP estimate by 10%. Check against device documentation or measured performance."
-            }
-          },
-          "gas_profile": {
-            "name": "Gas/CV heating · device profile",
-            "data": {
-              "boiler_name": "Gas/CV heating name",
-              "boiler_model": "Gas/CV heating make and model",
-              "boiler_efficiency": "Gas/CV heating efficiency (fraction)",
-              "gas_energy_kwh_m3": "Gas energy content (kWh/m³)"
-            },
-            "data_description": {
-              "boiler_name": "A recognizable name, such as Gas/CV heating.",
-              "boiler_model": "Website example: Intergas 28/24A. Check your device label or manual; this example does not verify your device or its specifications.",
-              "boiler_efficiency": "Fraction: 0.90 = 90%. This is the website example; check device or installer documentation using the same energy basis as gas content.",
-              "gas_energy_kwh_m3": "Website example: 9.77 kWh per m³ of gas. Check energy content and units in your fuel or contract documentation."
-            }
-          },
-          "switching": {
-            "name": "Switching behaviour",
-            "data": {
-              "min_dwell_seconds": "Minimum source selection dwell (seconds)"
-            },
-            "data_description": {
-              "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately."
-            }
-          }
         }
       },
       "schedule": {
         "title": "Weekly comfort schedule",
-        "description": "Add the times when this zone should be comfortable. Outside those periods it uses setback. With no periods, continuous comfort applies. Overnight periods start on the selected day.\n\n{windows}\n\nSaving leaves automatic control off.\n\n{schedule_preview}",
+        "description": "Set comfort periods. Outside them, setback applies. With no periods, comfort applies continuously.\n\n{schedule_preview}",
         "menu_options": {
           "add_window": "Add a comfort period",
           "edit_window": "Edit a comfort period",
@@ -483,8 +372,8 @@
         "description": "The schedule could not be saved. Check the zone settings and comfort periods before saving again."
       },
       "test_mapping": {
-        "title": "Test mapping",
-        "description": "Read-only: no heating commands. Suggestions are never selected automatically.\n\n{results}",
+        "title": "Price check",
+        "description": "{results}",
         "data": {
           "action": "Next step"
         }
@@ -501,7 +390,7 @@
         }
       },
       "control": {
-        "title": "Autonomous heating",
+        "title": "Heating mode",
         "description": "**Choose who controls the heating.**\n\n**Advice only:** view prices and the plan.\n\n**Autonomous:** may start/stop mapped heaters and change target temperatures to follow the plan. Central Gas/CV heating can affect other rooms. Manual changes pause control.\n\nSaving does not start control. Enable it afterwards on the dashboard. It stays off after restart.",
         "data": {
           "control_mode": "Heating mode",
@@ -510,6 +399,142 @@
         "data_description": {
           "control_mode": "Start with advice; choose autonomous when your device mappings and schedule are correct.",
           "autonomous_confirmed": "Required for autonomous mode. Keep existing thermostat and equipment protections enabled."
+        }
+      },
+      "custom_prices": {
+        "title": "Forecast format and units",
+        "data": {
+          "electricity_price_attributes": "Forecast data names (comma separated)",
+          "electricity_start_key": "Start-time field name",
+          "electricity_end_key": "End-time field name",
+          "electricity_value_key": "Price field name",
+          "electricity_interval_minutes": "Price interval when no end time is supplied (minutes)",
+          "electricity_price_factor": "Electricity unit conversion factor",
+          "gas_price_factor": "Gas unit conversion factor",
+          "electricity_fetched_at_attribute": "Electricity source fetch timestamp attribute",
+          "gas_fetched_at_attribute": "Gas source fetch timestamp attribute"
+        },
+        "data_description": {
+          "electricity_price_attributes": "Use the forecast attribute names from your price integration, separated by commas, such as today, tomorrow. Leave blank for the current price only; that cannot create a forward forecast. Current-price-only mode requires explicit valid_from/valid_to or start/end; a quarter-hour tariff never fills an hour.",
+          "electricity_start_key": "The name used for the start time in each forecast record, such as start. Times must include their UTC offset.",
+          "electricity_end_key": "The name used for the end time, such as end. If absent or left blank, the declared interval below is used.",
+          "electricity_value_key": "The name used for the price in each forecast record, such as price.",
+          "electricity_interval_minutes": "Choose the actual length of one supplied price record, such as 15 or 60 minutes. Used only when its end time is missing.",
+          "electricity_price_factor": "1 for EUR/kWh; 0.01 for cents/kWh; 0.001 for EUR/MWh. Check your price sensor’s unit.",
+          "gas_price_factor": "1 for EUR/m³; 0.01 for cents/m³. A price per kWh needs conversion using your gas energy content.",
+          "electricity_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch.",
+          "gas_fetched_at_attribute": "Default: fetched_at. An existing source timestamp is authoritative, even if invalid or stale. When absent, HA last_reported is used with a warning: reporting again does not prove a new tariff fetch."
+        },
+        "description": "Only for an unrecognised sensor format. Existing values are prefilled. Normally use Automatic recognition."
+      },
+      "tariff_details": {
+        "title": "Tariff corrections and freshness",
+        "data": {
+          "electricity_surcharge": "Additional electricity correction (EUR/kWh)",
+          "gas_surcharge": "Additional gas correction (EUR/m³)"
+        },
+        "data_description": {
+          "electricity_surcharge": "Additional EUR/kWh added to the selected prices. Leave at 0 when those charges are already included.",
+          "gas_surcharge": "Additional EUR/m³ added to the selected prices. Leave at 0 when those charges are already included."
+        },
+        "description": "Leave at zero when your price sensors already include all contract charges."
+      },
+      "safety": {
+        "title": "Temperature and freshness limits",
+        "data": {
+          "min_temperature": "Lower indoor safety limit (°C)",
+          "max_temperature": "Upper indoor safety limit (°C)",
+          "indoor_max_age_seconds": "Maximum indoor reading age (seconds)",
+          "min_dwell_seconds": "Minimum source selection dwell (seconds)",
+          "max_data_age_minutes": "Maximum electricity/weather data age (minutes)",
+          "max_gas_carry_hours": "Maximum age for carrying gas tariffs forward (hours)"
+        },
+        "data_description": {
+          "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
+          "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
+          "indoor_max_age_seconds": "Automatic optimization pauses if this sensor has not reported within this time.",
+          "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
+          "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
+          "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
+        },
+        "description": "These limits remain active during autonomous heating. Device ranges and temperature steps are read directly from the thermostats."
+      },
+      "room_estimate": {
+        "title": "Advanced room estimates",
+        "data": {
+          "latitude": "Latitude for weather forecast",
+          "longitude": "Longitude for weather forecast",
+          "room_area_m2": "Room area (m²)",
+          "heat_loss_w_m2": "Heat loss at 20 °C difference (W/m²)",
+          "inside_temperature": "Indoor temperature for advice without a sensor (°C)",
+          "weather_entity_id": "HA weather forecast (optional)"
+        },
+        "data_description": {
+          "latitude": "Used only to request the outdoor temperature forecast for this location.",
+          "longitude": "Used only to request the outdoor temperature forecast for this location.",
+          "room_area_m2": "Website example: 60 m². Enter the floor area heated by the sources in this zone.",
+          "heat_loss_w_m2": "Website example: 50 W/m² at a 20 °C indoor/outdoor difference. Use a building assessment or installer estimate.",
+          "inside_temperature": "Used for advice when no indoor sensor is selected. This fixed estimate cannot enable automatic control.",
+          "weather_entity_id": "An HA weather entity with an hourly forecast. Leave empty for Open-Meteo. A single available hourly forecast is selected during new setup."
+        },
+        "description": "Weather uses the selected HA forecast or Open-Meteo at your HA location. Room area and heat loss are model estimates, not measured device data."
+      },
+      "heat_pump_profile": {
+        "title": "Heat pump (Airco) · device profile",
+        "data": {
+          "heat_pump_name": "Heat pump (Airco) name",
+          "heat_pump_model": "Heat pump (Airco) make and model",
+          "heat_pump_capacity_kw": "Heat pump thermal capacity (kW)",
+          "cop_correction": "COP curve correction (%)"
+        },
+        "data_description": {
+          "heat_pump_name": "A recognizable name, such as Heat pump (Airco).",
+          "heat_pump_model": "Website example: Mitsubishi SCM40ZS-W. Check your device label or manual; this example does not verify your device or its specifications.",
+          "heat_pump_capacity_kw": "Website example: 4.5 kW of delivered heat, not electrical input. Check heating output in the device manual or with your installer.",
+          "cop_correction": "100% uses the website example curve; 90% lowers its COP estimate by 10%. Check against device documentation or measured performance."
+        },
+        "description": "Adjust these example performance values for your device using its documentation."
+      },
+      "gas_profile": {
+        "title": "Gas/CV heating · device profile",
+        "data": {
+          "boiler_name": "Gas/CV heating name",
+          "boiler_model": "Gas/CV heating make and model",
+          "boiler_efficiency": "Gas/CV heating efficiency (fraction)",
+          "gas_energy_kwh_m3": "Gas energy content (kWh/m³)"
+        },
+        "data_description": {
+          "boiler_name": "A recognizable name, such as Gas/CV heating.",
+          "boiler_model": "Website example: Intergas 28/24A. Check your device label or manual; this example does not verify your device or its specifications.",
+          "boiler_efficiency": "Fraction: 0.90 = 90%. This is the website example; check device or installer documentation using the same energy basis as gas content.",
+          "gas_energy_kwh_m3": "Website example: 9.77 kWh per m³ of gas. Check energy content and units in your fuel or contract documentation."
+        },
+        "description": "Adjust these example values using your device and gas-supplier documentation."
+      },
+      "price_format": {
+        "title": "Price format",
+        "description": "Automatic recognises supported price forecasts and units. Custom preserves your manual field mapping.",
+        "data": {
+          "price_format": "Format"
+        }
+      },
+      "input_details": {
+        "title": "Input details",
+        "description": "{results}"
+      },
+      "advanced": {
+        "title": "Advanced settings",
+        "description": "Use for device characteristics, custom prices or model estimates. Existing settings are preserved.",
+        "menu_options": {
+          "user": "Zone and price provider",
+          "price_format": "Automatic or custom price format",
+          "heat_pump_profile": "Device profile: Heat pump (Airco)",
+          "gas_profile": "Device profile: Gas/CV heating",
+          "room_estimate": "Weather and room estimates",
+          "safety": "Control limits",
+          "tariff_details": "Tariff corrections",
+          "input_details": "Input details and checks",
+          "init": "Back"
         }
       }
     },
@@ -541,7 +566,8 @@
         "retry": "Test again",
         "edit_prices": "Edit price mapping",
         "continue": "Continue",
-        "back": "Back"
+        "back": "Back",
+        "custom_format": "Custom price format"
       }
     },
     "readiness_action": {
@@ -554,6 +580,12 @@
       "options": {
         "advice": "Advice only — view the plan",
         "autonomous": "Autonomous heating — manage sources"
+      }
+    },
+    "price_format": {
+      "options": {
+        "automatic": "Automatic recognition",
+        "custom": "Custom format"
       }
     }
   }

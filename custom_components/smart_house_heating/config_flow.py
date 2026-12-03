@@ -5,15 +5,16 @@ import re
 from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import probatio as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import section as flow_section
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN
-from .input_validation import mapping_report
+from .ha_inputs import hourly_weather_entities, source_details, suggest_room
+from .input_validation import detect_price_mapping, mapping_report, unit_factor
 from .models import ScheduleWindow, Settings, finite_number
 from .readiness import control_readiness, schedule_summary
 
@@ -48,6 +49,12 @@ def validate_config(data: dict[str, Any]) -> dict[str, Any]:
     settings = Settings.from_mapping(normalized)
     # Round-trip model validation is also used during integration setup.
     normalized.update(settings.to_mapping())
+    if normalized["price_format"] not in ("automatic", "custom"):
+        raise ValueError("Invalid price format")
+    if normalized.get("weather_entity_id") and not re.fullmatch(
+        r"weather\.[a-z0-9_]+", normalized["weather_entity_id"]
+    ):
+        raise ValueError("Select a weather entity")
     if normalized["price_source"] not in ("home_assistant", "energyzero"):
         raise ValueError("Invalid price source")
     if normalized["price_source"] == "home_assistant":
@@ -95,8 +102,8 @@ def validate_config(data: dict[str, Any]) -> dict[str, Any]:
             or not low <= value <= high
         ):
             raise ValueError("Invalid constraint")
-    if normalized.get("indoor_temperature_entity_id") and not _is_sensor(
-        normalized["indoor_temperature_entity_id"]
+    if normalized.get("indoor_temperature_entity_id") and not re.fullmatch(
+        r"(?:sensor|climate)\.[a-z0-9_]+", normalized["indoor_temperature_entity_id"]
     ):
         raise ValueError("Select a temperature sensor")
     inside = normalized["inside_temperature"]
@@ -169,8 +176,10 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
             ("min_temperature", 5, 30, 0.1),
             ("max_temperature", 5, 30, 0.1),
         ):
+            if key in ("target_temperature", "setback_temperature"):
+                step = defaults.get("_temperature_step", step)
             add(key, number(low, high, step))
-        add("indoor_temperature_entity_id", entity("sensor"), True)
+        add("indoor_temperature_entity_id", entity(["sensor", "climate"]), True)
         add("indoor_max_age_seconds", number(30, 3600, 1))
     elif section == "control":
         add(
@@ -199,67 +208,135 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
     return vol.Schema(fields)
 
 
-UI_GROUPS = {
-    "sources": {
-        "heat_pump_profile": [
-            "heat_pump_name",
-            "heat_pump_model",
-            "heat_pump_capacity_kw",
-            "cop_correction",
-        ],
-        "gas_profile": ["boiler_name", "boiler_model", "boiler_efficiency", "gas_energy_kwh_m3"],
-        "switching": ["min_dwell_seconds"],
-    },
-    "room": {
-        "safety": ["min_temperature", "max_temperature", "indoor_max_age_seconds"],
-        "room_estimate": [
-            "latitude",
-            "longitude",
-            "room_area_m2",
-            "heat_loss_w_m2",
-            "inside_temperature",
-        ],
-    },
-    "prices": {
-        "forecast_format": [
-            "electricity_price_attributes",
-            "electricity_start_key",
-            "electricity_end_key",
-            "electricity_value_key",
-            "electricity_interval_minutes",
-            "electricity_price_factor",
-            "gas_price_factor",
-            "electricity_fetched_at_attribute",
-            "gas_fetched_at_attribute",
-        ],
-        "tariff_details": [
-            "electricity_surcharge",
-            "gas_surcharge",
-            "max_data_age_minutes",
-            "max_gas_carry_hours",
-        ],
-    },
+# Ordinary forms contain only user decisions. Technical settings have their own
+# explicit Advanced screens; no nested section defaults for HA to lose.
+UI_GROUPS = {}
+BASIC_FIELDS = {
+    "prices": ("electricity_price_entity_id", "gas_price_entity_id", "prices_all_in_confirmed"),
+    "sources": ("heat_pump_enabled", "heat_pump_entity_id", "boiler_enabled", "boiler_entity_id"),
+    "room": ("indoor_temperature_entity_id", "target_temperature", "setback_temperature"),
+}
+ADVANCED_FIELDS = {
+    "heat_pump_profile": (
+        "heat_pump_name",
+        "heat_pump_model",
+        "heat_pump_capacity_kw",
+        "cop_correction",
+    ),
+    "gas_profile": ("boiler_name", "boiler_model", "boiler_efficiency", "gas_energy_kwh_m3"),
+    "room_estimate": (
+        "weather_entity_id",
+        "latitude",
+        "longitude",
+        "room_area_m2",
+        "heat_loss_w_m2",
+        "inside_temperature",
+    ),
+    "safety": (
+        "min_temperature",
+        "max_temperature",
+        "indoor_max_age_seconds",
+        "min_dwell_seconds",
+        "max_data_age_minutes",
+        "max_gas_carry_hours",
+    ),
+    "tariff_details": ("electricity_surcharge", "gas_surcharge"),
+    "custom_prices": (
+        "electricity_price_attributes",
+        "electricity_start_key",
+        "electricity_end_key",
+        "electricity_value_key",
+        "electricity_interval_minutes",
+        "electricity_price_factor",
+        "gas_price_factor",
+        "electricity_fetched_at_attribute",
+        "gas_fetched_at_attribute",
+    ),
 }
 
 
 def flat_input(values):
+    # Accept earlier section submissions without changing stored flat options.
     result = dict(values)
-    for groups in UI_GROUPS.values():
-        for name in groups:
-            if name in result:
-                result.update(result.pop(name))
+    for key in (*ADVANCED_FIELDS, "forecast_format", "switching"):
+        if isinstance(result.get(key), dict):
+            result.update(result.pop(key))
     return result
 
 
 def ui_schema(name, values):
-    fields = dict(schema(name, values).schema)
-    for group, names in UI_GROUPS.get(name, {}).items():
-        selected = {key: fields.pop(key) for key in list(fields) if str(key.schema) in names}
-        if selected:
-            fields[vol.Required(group, default={})] = flow_section(
-                vol.Schema(selected), {"collapsed": True}
-            )
-    return vol.Schema(fields)
+    if name not in BASIC_FIELDS and name not in ADVANCED_FIELDS:
+        return schema(name, values)
+    fields = {}
+    for group in ("room", "sources", "prices"):
+        fields.update(schema(group, values).schema)
+    optional_weather = values.get("weather_entity_id")
+    marker = (
+        vol.Optional("weather_entity_id", default=optional_weather)
+        if optional_weather
+        else vol.Optional("weather_entity_id")
+    )
+    fields[marker] = entity("weather")
+    wanted = BASIC_FIELDS.get(name, ADVANCED_FIELDS.get(name, ()))
+    return vol.Schema(
+        {
+            key: value
+            for field in wanted
+            for key, value in fields.items()
+            if key.schema == field
+            and not (field == "gas_price_entity_id" and not values.get("boiler_enabled", True))
+        }
+    )
+
+
+def suggested_values(hass, section, data):
+    values = dict(data)
+    if section == "room":
+        values = suggest_room(hass, values)
+        states = [
+            hass.states.get(values.get(f"{key}_entity_id", ""))
+            for key in ("heat_pump", "boiler")
+            if values.get(f"{key}_enabled", True)
+        ]
+        steps = [state.attributes.get("target_temp_step") for state in states if state]
+        if steps and all(step in (0.1, 0.5, 1.0) for step in steps):
+            values["_temperature_step"] = max(steps)
+    elif section == "prices" and values.get("price_source", "home_assistant") == "home_assistant":
+        if not values.get("electricity_price_entity_id"):
+            candidates = []
+            for state in hass.states.async_all("sensor"):
+                try:
+                    detect_price_mapping(state)
+                    candidates.append(state.entity_id)
+                except ValueError:
+                    continue
+            if len(candidates) == 1:
+                values["electricity_price_entity_id"] = candidates[0]
+        if not values.get("gas_price_entity_id"):
+            candidates = []
+            for state in hass.states.async_all("sensor"):
+                try:
+                    unit_factor(state, gas=True)
+                    candidates.append(state.entity_id)
+                except ValueError:
+                    continue
+            if len(candidates) == 1:
+                values["gas_price_entity_id"] = candidates[0]
+    return values
+
+
+def reuse_device_details(hass, data):
+    values = dict(data)
+    defaults = Settings().to_mapping()
+    for prefix in ("heat_pump", "boiler"):
+        eid = values.get(f"{prefix}_entity_id")
+        if not eid:
+            continue
+        for key, value in source_details(hass, eid).items():
+            field = f"{prefix}_{key}"
+            if field not in values or values[field] == defaults[field]:
+                values[field] = value
+    return values
 
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -274,6 +351,9 @@ class MappingReadinessFlowMixin:
         report = mapping_report(self.hass, data, now)
         if user_input is not None:
             action = user_input.get("action")
+            if action == "custom_format":
+                self._pending_update(data)
+                return await self.async_step_custom_prices()
             if action == "edit_prices":
                 self._pending_update(data)
                 return await self.async_step_prices()
@@ -287,27 +367,31 @@ class MappingReadinessFlowMixin:
                 self._read_only_check = False
                 return await self.async_step_init()
         lines = []
-        if "entity_id" in report:
-            lines += [
-                f"Entity: {report['entity_id']}",
-                f"Value: {report.get('value')} · unit: {report.get('unit')}",
-                f"HA report: {report.get('last_reported', 'unknown')}",
-                f"Data fetched: {report.get('fetched_at', 'unknown')} · basis: {report.get('freshness_basis', 'unknown')}",
-                f"Data age: {report.get('age_seconds', 'unknown')} seconds · HA report age: {report.get('report_age_seconds', 'unknown')} seconds",
-                f"Forecast fields: {', '.join(report.get('fields', [])) or 'none'}",
-                f"Usable contiguous hours: {report['coverage']['hours']} · {report['coverage']['status']}",
-            ]
-        if "gas" in report:
-            gas = report["gas"]
-            lines.append(
-                f"Gas: {gas['value']} {gas['unit']} · fetched {gas['fetched_at']} · HA report {gas['last_reported']} · age {gas['age_seconds']:.0f} seconds · basis {gas['freshness_basis']}"
-            )
-        lines += report["issues"] + report["warnings"]
+        if report["ok"]:
+            found = report.get("coverage", {})
+            lines.append(f"**Prices recognised · {found.get('hours', 0)} hours available.**")
+            if report.get("unit"):
+                lines.append(
+                    f"Current electricity: {report.get('value')} {report['unit']}. Units checked automatically."
+                )
+            if found.get("missing_at"):
+                until = datetime.fromisoformat(found["missing_at"]).astimezone(
+                    ZoneInfo(data["timezone"])
+                )
+                lines.append(f"Prices available until {until:%a %H:%M}.")
+        lines += [f"- {message}" for message in report["issues"]]
+        lines += [
+            f"- {warning}"
+            for warning in report["warnings"]
+            if "Tomorrow" in warning or "gap" in warning
+        ]
         for candidate in report.get("suggestions", []):
             lines.append(
-                f"Parsed suggestion (not selected): {candidate['entity_id']} · {candidate['coverage_hours']} usable hours; attributes {candidate['attributes']}; fields {candidate['start_key']}/{candidate['end_key']}/{candidate['value_key']}. Edit the mapping to choose it."
+                f"Try {candidate['entity_id']}: {candidate['coverage_hours']} usable hours. The selected sensor has not been changed."
             )
         actions = ["retry", "edit_prices"]
+        if not report["ok"]:
+            actions.append("custom_format")
         if report["ok"]:
             actions.append("continue")
         if getattr(self, "_read_only_check", False):
@@ -343,7 +427,7 @@ class MappingReadinessFlowMixin:
                 self._review_data = data
                 self._pending_update(data)
                 self._mapping_next = "readiness"
-                return await self.async_step_test_mapping()
+                return await self.async_step_control_readiness()
         return self.async_show_form(
             step_id="control", data_schema=schema("control", data), errors=errors
         )
@@ -399,8 +483,13 @@ class MappingReadinessFlowMixin:
                 "**Before autonomous heating can run:**",
                 "\n".join(f"- {p}" for p in problems),
             ]
-        if ready["warnings"]:
-            results += ["**Things to check:**", "\n".join(f"- {w}" for w in ready["warnings"])]
+        visible_warnings = [
+            w
+            for w in ready["warnings"]
+            if not w.startswith(("Automation inspection",)) and "temperature step" not in w
+        ]
+        if visible_warnings:
+            results += ["**Things to check:**", "\n".join(f"- {w}" for w in visible_warnings)]
         if not report["ok"]:
             results += report["issues"] + [
                 "Return to Test mapping and edit the price mapping before saving."
@@ -588,7 +677,11 @@ class ScheduleFlowMixin(MappingReadinessFlowMixin):
                     vol.Required("start", default=values["start"]): selector.TimeSelector(),
                     vol.Required("end", default=values["end"]): selector.TimeSelector(),
                     vol.Required("temperature", default=values["temperature"]): number(
-                        settings.setback_temperature, settings.max_temperature, 0.1
+                        settings.setback_temperature,
+                        settings.max_temperature,
+                        suggested_values(self.hass, "room", self._schedule_context()).get(
+                            "_temperature_step", 0.1
+                        ),
                     ),
                 }
             ),
@@ -628,20 +721,43 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
     async def async_step_user(self, user_input=None):
         if not self._data:
             self._data = {
+                "price_format": "automatic",
                 "latitude": self.hass.config.latitude,
                 "longitude": self.hass.config.longitude,
                 "timezone": self.hass.config.time_zone,
+                **(
+                    {"weather_entity_id": weather[0]}
+                    if len(weather := hourly_weather_entities(self.hass)) == 1
+                    else {}
+                ),
             }
-        return await self._step("user", "room", user_input)
+        return await self._step("user", "sources", user_input)
+
+    async def async_step_custom_prices(self, user_input=None):
+        data = getattr(self, "_review_data", None) or self._data
+        errors = {}
+        if user_input is not None:
+            data = {**data, **user_input, "price_format": "custom"}
+            try:
+                data = validate_config(data)
+            except ValueError, TypeError, KeyError:
+                errors["base"] = "invalid_configuration"
+            else:
+                self._data.update(data)
+                self._review_data = data
+                return await self.async_step_test_mapping()
+        return self.async_show_form(
+            step_id="custom_prices", data_schema=ui_schema("custom_prices", data), errors=errors
+        )
 
     async def async_step_prices(self, user_input=None):
         return await self._step("prices", "schedule", user_input)
 
     async def async_step_room(self, user_input=None):
-        return await self._step("room", "sources", user_input)
+        return await self._step("room", "prices", user_input)
 
     async def async_step_sources(self, user_input=None):
-        return await self._step("sources", "prices", user_input)
+        return await self._step("sources", "room", user_input)
 
     def _schedule_context(self):
         return self._data
@@ -651,9 +767,17 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
 
     async def _step(self, section, following, user_input):
         errors = {}
+        if (
+            user_input is None
+            and section == "prices"
+            and self._data.get("price_source") == "energyzero"
+        ):
+            user_input = {}
         if user_input is not None:
             user_input = flat_input(user_input)
             self._data.update(user_input)
+            if section == "sources":
+                self._data = reuse_device_details(self.hass, self._data)
             try:
                 if section == "user" and (
                     not isinstance(self._data.get("name"), str)
@@ -671,12 +795,19 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
                 errors["base"] = "invalid_configuration"
             else:
                 if section == "prices":
+                    if self._data["price_source"] == "energyzero":
+                        return await self.async_step_schedule()
                     self._review_data = self._data.copy()
                     self._mapping_next = "schedule"
                     return await self.async_step_test_mapping()
                 return await getattr(self, f"async_step_{following}")()
         return self.async_show_form(
-            step_id=section, data_schema=ui_schema(section, self._data), errors=errors
+            step_id=section,
+            data_schema=ui_schema(section, suggested_values(self.hass, section, self._data)),
+            errors=errors,
+            description_placeholders={
+                "weather_source": self._data.get("weather_entity_id") or "Open-Meteo"
+            },
         )
 
 
@@ -692,16 +823,7 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
         self._mapping_next = "readiness"
         return self.async_show_menu(
             step_id="init",
-            menu_options=[
-                "user",
-                "prices",
-                "room",
-                "sources",
-                "schedule",
-                "control",
-                "test_mapping",
-                "control_readiness",
-            ],
+            menu_options=["room", "sources", "prices", "schedule", "control", "advanced"],
         )
 
     async def async_step_user(self, user_input=None):
@@ -725,6 +847,12 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
     async def _step(self, section, user_input):
         values = {**self.config_entry.data, **self.config_entry.options, **self._pending}
         errors = {}
+        if (
+            user_input is None
+            and section == "prices"
+            and values.get("price_source") == "energyzero"
+        ):
+            user_input = {}
         if user_input is not None:
             user_input = flat_input(user_input)
             self._read_only_check = False
@@ -746,11 +874,19 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
                 "room": ["indoor_temperature_entity_id"],
                 "sources": ["heat_pump_entity_id", "boiler_entity_id"],
                 "prices": ["electricity_price_entity_id", "gas_price_entity_id"],
+                "room_estimate": ["weather_entity_id"],
             }.get(section, []):
                 values.pop(key, None)
             try:
                 candidate = {**values, **user_input}
+                if section == "custom_prices":
+                    candidate["price_format"] = "custom"
+                elif section == "prices" and candidate.get(
+                    "electricity_price_entity_id"
+                ) != self._schedule_context().get("electricity_price_entity_id"):
+                    candidate["price_format"] = "automatic"
                 if section == "sources":
+                    candidate = reuse_device_details(self.hass, candidate)
                     settings = Settings.from_mapping(candidate)
                     if candidate["price_source"] == "home_assistant" and (
                         not _is_sensor(candidate.get("electricity_price_entity_id"))
@@ -768,7 +904,119 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
                 self._pending.update(values)
                 self._review_data = values
                 self._mapping_next = "readiness"
-                return await self.async_step_test_mapping()
+                if (
+                    section in ("prices", "custom_prices")
+                    and values["price_source"] == "home_assistant"
+                ):
+                    return await self.async_step_test_mapping()
+                return await self.async_step_control_readiness()
         return self.async_show_form(
-            step_id=section, data_schema=ui_schema(section, values), errors=errors
+            step_id=section,
+            data_schema=ui_schema(section, suggested_values(self.hass, section, values)),
+            errors=errors,
+            description_placeholders={
+                "weather_source": values.get("weather_entity_id") or "Open-Meteo"
+            },
+        )
+
+    async def async_step_advanced(self, user_input=None):
+        data = self._schedule_context()
+        choices = ["user"]
+        if data.get("price_source") == "home_assistant":
+            choices.append("price_format")
+        if data.get("heat_pump_enabled", True):
+            choices.append("heat_pump_profile")
+        if data.get("boiler_enabled", True):
+            choices.append("gas_profile")
+        choices += ["room_estimate", "safety", "tariff_details", "input_details", "init"]
+        return self.async_show_menu(step_id="advanced", menu_options=choices)
+
+    async def async_step_price_format(self, user_input=None):
+        values = self._schedule_context()
+        if user_input is not None:
+            if user_input["price_format"] == "custom":
+                return await self.async_step_custom_prices()
+            self._pending["price_format"] = "automatic"
+            return await self._step(
+                "prices", {key: values[key] for key in BASIC_FIELDS["prices"] if key in values}
+            )
+        return self.async_show_form(
+            step_id="price_format",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "price_format", default=values.get("price_format", "custom")
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=["automatic", "custom"],
+                            mode="list",
+                            translation_key="price_format",
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_custom_prices(self, user_input=None):
+        return await self._step("custom_prices", user_input)
+
+    async def async_step_heat_pump_profile(self, user_input=None):
+        return await self._step("heat_pump_profile", user_input)
+
+    async def async_step_gas_profile(self, user_input=None):
+        return await self._step("gas_profile", user_input)
+
+    async def async_step_room_estimate(self, user_input=None):
+        return await self._step("room_estimate", user_input)
+
+    async def async_step_safety(self, user_input=None):
+        return await self._step("safety", user_input)
+
+    async def async_step_tariff_details(self, user_input=None):
+        return await self._step("tariff_details", user_input)
+
+    async def async_step_input_details(self, user_input=None):
+        if user_input is not None:
+            return await self.async_step_advanced()
+        data = validate_config(self._schedule_context())
+        report = mapping_report(self.hass, data, datetime.now(UTC))
+        ready = control_readiness(
+            self.hass,
+            data,
+            now=datetime.now(UTC),
+            prices_fresh=report["ok"] and report.get("coverage", {}).get("hours", 0) > 0,
+        )
+        lines = ["**Electricity input**"]
+        for label, key in (
+            ("Sensor", "entity_id"),
+            ("Value", "value"),
+            ("Unit", "unit"),
+            ("Source fetched", "fetched_at"),
+            ("HA last report", "last_reported"),
+            ("Freshness basis", "freshness_basis"),
+        ):
+            lines.append(f"- {label}: {report.get(key, 'unavailable')}")
+        found = report.get("coverage", {})
+        lines += [
+            f"- Usable coverage: {found.get('hours', 0)} hours",
+            f"- Forecast fields: {', '.join(report.get('fields', [])) or 'none'}",
+        ]
+        if gas := report.get("gas"):
+            lines += [
+                "**Gas input**",
+                f"- {gas['value']} {gas['unit']}",
+                f"- Source fetched: {gas['fetched_at']}",
+                f"- HA last report: {gas['last_reported']}",
+            ]
+        for heading, messages in (
+            ("Input checks", report["issues"]),
+            ("Control checks", [issue["message"] for issue in ready["issues"]]),
+            ("Notes", report["warnings"] + ready["warnings"]),
+        ):
+            if messages:
+                lines += [f"**{heading}**", "\n".join(f"- {message}" for message in messages)]
+        return self.async_show_form(
+            step_id="input_details",
+            data_schema=vol.Schema({}),
+            description_placeholders={"results": "\n\n".join(lines)},
         )

@@ -382,3 +382,64 @@ async def test_current_state_is_clipped_to_this_hour_even_with_long_explicit_val
     points = entity_prices(state, options(electricity_price_attributes=""), NOW)
     assert len(points) == 1 and points[0].end == HOUR + timedelta(hours=1)
     assert coverage(points, NOW, "Europe/Amsterdam")["hours"] == 1
+
+
+@pytest.mark.parametrize(
+    "names,start,end,value,unit,price",
+    [
+        ("today,tomorrow", "startsAt", "endsAt", "total", "EUR/kWh", 0.25),
+        ("raw_today,raw_tomorrow", "start", "end", "value", "ct/kWh", 25),
+        ("prices", "start_time", "end_time", "price", "EUR/MWh", 250),
+    ],
+)
+async def test_auto_prices_detect_fields_units_and_keep_source_freshness(
+    home, names, start, end, value, unit, price
+):
+    from custom_components.smart_house_heating.input_validation import resolve_price_options
+
+    rows = [{start: r["start"], end: r["end"], value: price} for r in records()]
+    attrs = {names.split(",")[0]: rows, "unit_of_measurement": unit, "fetched_at": NOW.isoformat()}
+    if "," in names:
+        attrs[names.split(",")[1]] = None  # Tomorrow is not published yet.
+    home.states.async_set("sensor.current_price", str(price), attrs)
+    config = options(price_format="automatic")
+    resolved = resolve_price_options(home, config)
+    assert entity_prices(home.states.get("sensor.current_price"), resolved, NOW)[
+        0
+    ].value == pytest.approx(0.25)
+    assert mapping_report(home, config, NOW)["ok"]
+    attrs["fetched_at"] = (NOW - timedelta(hours=2)).isoformat()
+    home.states.async_set("sensor.current_price", str(price), attrs)
+    assert not mapping_report(home, config, NOW)["ok"]
+    assert (
+        config["electricity_price_attributes"] == "prices"
+    )  # Stored/manual fields aren't mutated.
+
+
+async def test_auto_quarter_prices_preserve_gaps_and_reject_ambiguous_series(home):
+    from custom_components.smart_house_heating.input_validation import resolve_price_options
+
+    rows = [{"startsAt": r["start"], "total": r["price"]} for r in records(count=96, minutes=15)]
+    rows.pop(5)
+    attrs = {
+        "today": rows,
+        "tomorrow": [],
+        "unit_of_measurement": "EUR/kWh",
+        "fetched_at": NOW.isoformat(),
+    }
+    home.states.async_set("sensor.current_price", ".25", attrs)
+    config = options(price_format="automatic")
+    resolved = resolve_price_options(home, config)
+    assert resolved["electricity_interval_minutes"] == 15
+    result = mapping_report(home, config, NOW)
+    assert result["coverage"]["hours"] == 1 and result["coverage"]["status"] == "gap_today"
+    attrs["prices"] = [{**r, "price": 0.9} for r in records()]
+    home.states.async_set("sensor.current_price", ".25", attrs)
+    assert "conflicting" in mapping_report(home, config, NOW)["issues"][0]
+
+
+async def test_auto_current_only_and_unknown_units_do_not_create_forecasts(home):
+    config = options(price_format="automatic")
+    assert not mapping_report(home, config, NOW)["ok"]
+    forecast(home, unit_of_measurement="unknown")
+    assert not mapping_report(home, config, NOW)["ok"]

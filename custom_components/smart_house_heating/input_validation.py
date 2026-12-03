@@ -1,6 +1,7 @@
-"""Inspect price entities without writing entities, guessing schemas or fetching devices."""
+"""Inspect price entities without changing devices or guessing missing tariff data."""
 
 import math
+from collections.abc import Mapping
 from datetime import UTC, timedelta
 from zoneinfo import ZoneInfo
 
@@ -16,8 +17,9 @@ def data_timestamp(state, attribute="fetched_at"):
     return state.last_reported, "last_reported (source fetch time unknown)"
 
 
-def check_unit(state, factor, gas=False):
-    raw = state.attributes.get("unit_of_measurement")
+def unit_factor(state, gas=False):
+    """Convert only explicit, supported currency/energy units."""
+    raw = state.attributes.get("unit_of_measurement") if state else None
     unit = str(raw or "").replace("€", "EUR").replace(" ", "").replace("³", "3").lower()
     factors = (
         {"eur/m3": 1, "ct/m3": 0.01, "cents/m3": 0.01}
@@ -25,16 +27,144 @@ def check_unit(state, factor, gas=False):
         else {"eur/kwh": 1, "ct/kwh": 0.01, "cents/kwh": 0.01, "eur/mwh": 0.001}
     )
     if unit not in factors:
-        return (
-            "unit_unverified",
-            f"Unit {raw!r} cannot be verified automatically. Supply a sensor with an explicit supported currency/energy unit.",
+        raise ValueError(
+            f"Unit {raw!r} is not supported. Choose a price sensor with an explicit currency/energy unit."
         )
-    if not math.isclose(factor, factors[unit], rel_tol=1e-9):
+    return factors[unit]
+
+
+def check_unit(state, factor, gas=False):
+    try:
+        expected = unit_factor(state, gas)
+    except ValueError as err:
+        return "unit_unverified", str(err)
+    if not math.isclose(factor, expected, rel_tol=1e-9):
         return (
             "unit_mismatch",
-            f"Unit {raw} requires conversion factor {factors[unit]:g}; configured factor is {factor:g}.",
+            f"Unit {state.attributes.get('unit_of_measurement')} requires conversion factor {expected:g}; configured factor is {factor:g}.",
         )
     return None
+
+
+def detect_price_mapping(state):
+    """Recognise explicit record formats; never invent ends across missing prices."""
+    if state is None or state.state in ("unknown", "unavailable"):
+        raise ValueError(
+            "The electricity price sensor is unavailable. Try again when it has loaded."
+        )
+    factor = unit_factor(state)
+    candidates = []
+    for names in ("today,tomorrow", "raw_today,raw_tomorrow", "prices"):
+        rows = (
+            [row for name in names.split(",") for row in (state.attributes.get(name) or ())]
+            if all(
+                (
+                    state.attributes.get(name) is None
+                    or isinstance(state.attributes.get(name), (list, tuple))
+                )
+                for name in names.split(",")
+            )
+            else []
+        )
+        if not rows or not all(isinstance(row, Mapping) for row in rows):
+            continue
+        for start, end, value in (
+            ("start", "end", "price"),
+            ("start", "end", "value"),
+            ("start_time", "end_time", "price"),
+            ("start_time", "end_time", "value"),
+            ("startsAt", "endsAt", "total"),
+            ("from", "till", "price"),
+        ):
+            if not all(start in row and value in row for row in rows):
+                continue
+            try:
+                if all(end in row for row in rows):
+                    interval = 60  # Every record supplies its own authoritative end.
+                else:
+                    times = sorted(_timestamp(row[start]) for row in rows)
+                    steps = {
+                        (b - a).total_seconds() / 60 for a, b in zip(times, times[1:], strict=False)
+                    }
+                    interval = min(steps) if steps else 0
+                    if interval not in (15, 30, 60) or any(
+                        step <= 0 or step % interval for step in steps
+                    ):
+                        continue
+                mapping = {
+                    "electricity_price_attributes": names,
+                    "electricity_start_key": start,
+                    "electricity_end_key": end,
+                    "electricity_value_key": value,
+                    "electricity_interval_minutes": interval,
+                    "electricity_price_factor": factor,
+                }
+                points = parse_entity_electricity(
+                    state.attributes,
+                    names,
+                    start_key=start,
+                    end_key=end,
+                    value_key=value,
+                    interval_minutes=interval,
+                    factor=factor,
+                )
+                candidates.append((mapping, points))
+            except ValueError, KeyError, TypeError:
+                continue
+    if not candidates:
+        raise ValueError(
+            "No supported price forecast was found. Choose a forecast sensor, or use Advanced → Custom price format. A current-price sensor alone cannot create a forward plan."
+        )
+    # Do not silently choose conflicting fields when a source exposes several series.
+    candidates.sort(key=lambda item: len(item[1]), reverse=True)
+    chosen, points = candidates[0]
+    for _, other in candidates[1:]:
+        for left in points:
+            for right in other:
+                if (
+                    left.start < right.end
+                    and right.start < left.end
+                    and not math.isclose(left.value, right.value, abs_tol=1e-9)
+                ):
+                    raise ValueError(
+                        "This sensor contains conflicting price series. Select the intended series in Advanced → Custom price format."
+                    )
+    return chosen
+
+
+def resolve_price_options(hass, options):
+    """Resolve selected entities on each refresh, including late startup availability."""
+    if (
+        options.get("price_format", "custom") != "automatic"
+        or options["price_source"] != "home_assistant"
+    ):
+        return options
+    resolved = {
+        **options,
+        **detect_price_mapping(hass.states.get(options.get("electricity_price_entity_id", ""))),
+    }
+    if Settings.from_mapping(options).boiler:
+        resolved["gas_price_factor"] = unit_factor(
+            hass.states.get(options.get("gas_price_entity_id", "")), gas=True
+        )
+    return resolved
+
+
+def indoor_reading(hass, options):
+    """Use a selected temperature sensor or a thermostat's measured room temperature."""
+    state = hass.states.get(options.get("indoor_temperature_entity_id", ""))
+    if state is None or state.state in ("unknown", "unavailable"):
+        return None, None
+    climate = state.domain == "climate"
+    if state.attributes.get("temperature_unit" if climate else "unit_of_measurement") != "°C":
+        return None, None
+    try:
+        value = finite_number(
+            state.attributes.get("current_temperature") if climate else state.state
+        )
+    except ValueError:
+        return None, None
+    return value, state.last_reported
 
 
 def entity_prices(state, options, now):
@@ -164,7 +294,7 @@ def inspect_electricity(state, options, now):
     return report
 
 
-def mapping_report(hass, options, now, *, suggestions=True):
+def _mapping_report(hass, options, now, *, suggestions=True):
     """Test a configured mapping; suggestions are parsed and never selected automatically."""
     if options["price_source"] != "home_assistant":
         return {
@@ -266,4 +396,32 @@ def mapping_report(hass, options, now, *, suggestions=True):
         "You must still confirm your contract taxes, VAT and supplier fees; units do not prove all-in pricing."
     )
     report["ok"] = not report["issues"]
+    return report
+
+
+def mapping_report(hass, options, now, *, suggestions=True):
+    try:
+        resolved = resolve_price_options(hass, options)
+    except ValueError as err:
+        return {
+            "ok": False,
+            "issues": [str(err)],
+            "warnings": [],
+            "suggestions": [],
+            "coverage": {"hours": 0, "status": "unrecognised_format"},
+        }
+    report = _mapping_report(hass, resolved, now, suggestions=suggestions)
+    if resolved is not options:
+        report["detected_mapping"] = {
+            key: resolved[key]
+            for key in (
+                "electricity_price_attributes",
+                "electricity_start_key",
+                "electricity_end_key",
+                "electricity_value_key",
+                "electricity_interval_minutes",
+                "electricity_price_factor",
+                "gas_price_factor",
+            )
+        }
     return report

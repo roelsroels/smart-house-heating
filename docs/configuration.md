@@ -1,10 +1,18 @@
 # Configuration
 
-All integration configuration uses Home Assistant's UI. Open **Settings → Devices & services → Smart house heating → Configure** to change price mappings, room assumptions, heat sources, safety constraints or weekly schedules. Setup and **Configure** use the same groups. Saving an option reloads the integration and leaves automatic control off. Existing heating-device settings are not imported, and no heat source is automatically mapped. Configuration-file and JSON editing are not required.
+All integration configuration uses Home Assistant's UI. Open **Settings → Devices & services → Smart house heating → Configure** to change price mappings, room assumptions, heat sources, safety constraints or weekly schedules. The normal screens contain entity choices, comfort/setback temperatures, weekly periods and heating mode. Device characteristics, format overrides and control limits are separate **Advanced** options. Saving an option reloads the integration and leaves automatic control off. Heat sources are explicitly mapped. HA entity names, device-registry models, measured climate temperatures and reported thermostat limits are reused; performance ratings are not inferred. Configuration-file and JSON editing are not required.
 
 ## Prices already in Home Assistant
 
-Choose `home_assistant` as the price source. The integration reads entities already maintained by your energy integration; it does not need its provider's credentials. Forecast formats vary, so field mappings are explicit.
+Choose `home_assistant` as the price source. The integration reads entities already maintained by your energy integration; it does not need its provider's credentials. New setups recognise supported forecasts and units automatically. The price screen asks only for electricity and gas sensors and confirmation of contract taxes/fees. A unique compatible price sensor can be suggested, but the form still requires review. Gas is hidden when that source is disabled.
+
+Supported automatic lists are `prices`, `today,tomorrow`, and `raw_today,raw_tomorrow`. Recognised records include `start/end/price`, `start/end/value`, `start_time/end_time/price` or `value`, and Tibber `startsAt/endsAt/total`. Ends are used when present. Without ends, supported 15/30/60-minute spacing is inferred; gaps are retained. Conflicting series, unknown units, missing forecasts and invalid timestamps do not become valid prices.
+
+Existing installations retain their explicit mappings. Selecting a different electricity sensor opts that selection into recognition; **Advanced → Automatic or custom price format** changes an existing mapping deliberately.
+
+### Custom price format and tariff details
+
+These fields are optional Advanced settings, not normal setup questions. The first setup offers Custom price format after a failed price check so an unusual sensor can be configured before saving.
 
 | Setting | Meaning / default |
 | --- | --- |
@@ -30,7 +38,7 @@ The named forecast attributes must contain lists of interval records. For exampl
 | 2026-12-02T15:00:00+01:00 | 2026-12-02T16:00:00+01:00 | 0.245 |
 | 2026-12-02T16:00:00+01:00 | 2026-12-02T17:00:00+01:00 | 0.268 |
 
-Inspect the existing sensor's data under **Developer tools → States**, then enter its attribute and field names in the price form. You do not create or edit these records in the integration.
+For a custom format, inspect the sensor under **Developer tools → States**, then enter matching field names under **Advanced → Automatic or custom price format → Custom format**. You do not create or edit these records in the integration.
 
 A value object such as `price: {value: 0.245}` is also supported. Timestamps may be offset-aware ISO 8601 strings, UTC Unix seconds, or Home Assistant datetime objects. Naive local timestamps are rejected, including ambiguous DST times. Duplicate and overlapping intervals are rejected. Missing intervals truncate the plan; a missing quarter is never replaced with the previous price.
 
@@ -46,27 +54,23 @@ Clear the forecast-attributes field to use the electricity sensor's numeric stat
 
 The gas entity supplies its current numeric tariff. It is assumed to apply to its source fetch hour (HA report hour when fetch time is unknown), then may be carried forward within the configured gas-age bound and marked estimated. A daily gas sensor does not have to report every hour: its source timestamp anchors the separate gas-age bound. Unavailable, future-dated or expired gas readings cannot supply a plan. A gas forecast attribute adapter is outside this MVP.
 
-Freshness prefers the configured source timestamp attribute (`fetched_at` by default). Old, invalid or future-dated declared fetch times cannot be replaced by a fresh HA report. When that attribute is absent, `last_reported` is used with a visible warning: it cannot prove the tariff was fetched again. Fetch time, HA report time and their separate ages appear in Test mapping and Advanced metrics. Gas uses the same timestamp rule with its independent carry bound. Upstream metadata must still be trustworthy.
+Freshness prefers the configured source timestamp attribute (`fetched_at` by default). Old, invalid or future-dated declared fetch times cannot be replaced by a fresh HA report. When that attribute is absent, `last_reported` is used with a visible warning: it cannot prove the tariff was fetched again. Fetch time, HA report time and their separate ages appear under Advanced → Input details and checks and in dashboard Advanced metrics. Gas uses the same timestamp rule with its independent carry bound. Upstream metadata must still be trustworthy.
 
 ## Test mapping and control readiness
 
-Setup and every saved Configure change pass through **Test mapping**. It reads the selected sensor and shows its value, unit, source fetch/report timestamps and ages, available list attributes, contiguous hourly coverage and concrete errors. A current-price sensor without the selected list reports, for example: “This sensor provides the current electricity price, but has no `prices` attribute.” Suggestions are tested against supported schemas and units, including `today,tomorrow`; they never change your selection. Choose **Edit price mapping** to select a suggestion yourself. Supported sensor units are EUR/kWh, €/kWh, ct/kWh, cents/kWh and EUR/MWh; gas supports EUR/m³, €/m³, ct/m³ and cents/m³. Unknown units or incompatible conversion factors block mapping validation. Unit checks cannot confirm taxes or fees.
+The price screen leads to a short **Price check** with the current value, verified units, usable coverage and actionable errors. Tomorrow not yet being published is distinguished from a gap today. **Edit price sensors** repairs a selection; **Custom price format** handles an unsupported layout. Successfully parsed alternative entities are suggestions and never silently replace the chosen sensor. Taxes/fees still require your confirmation.
 
-Coverage is separate from freshness: **stale data** describes the source's age; **gap today** describes missing current-day hourly coverage; **tomorrow not published** means complete consecutive coverage reaches the next local midnight without any later prices. A hole followed by future prices is a forecast gap, not an unpublished day. Missing tomorrow alone does not prevent advice or current-hour control. Published tomorrow data extends the plan automatically, up to 24 consecutive real hours.
-
-**Control readiness** inspects current indoor data and all mapped thermostats without services, journal writes or heating commands. It lists every blocker together: for example Airco minimum 18 °C against setback 16 °C, Nest off, and an indoor reading older than 300 seconds. Every comfort, setback and weekly target is checked against each thermostat’s range and its temperature step when one is reported. Missing optional step information is shown as a warning. The full weekly preview includes overnight, uncovered daytime and weekend setback periods, and periods crossing midnight.
-
-You may explicitly **Save for advice while control is blocked** after price mapping passes. Control remains off. The Configure menu also offers read-only Test mapping and Control readiness checks; returning from those does not save options or reload the integration. A loaded entry's readiness includes its current price/weather plan; setup checks local mappings and explains that fresh provider coverage must be established after setup.
+Every saved change rechecks inputs and control readiness without sending heating commands. The review validates every comfort, setback and weekly target against each thermostat's reported range and optional step size. Off is allowed when Heat/Off are supported. Advice can be saved while thermostat controls remain blocked; autonomous permission never enables the session by itself. Full source timestamps, available fields, warnings and control diagnostics are available through **Advanced → Input details and checks**, which returns without saving/reloading.
 
 The dashboard shows readiness and all blockers before Enable, even when advisory planning works. Readiness expires after at most 60 seconds or at the indoor age deadline. Both the button and backend recheck before enabling; a stale/missing readiness result disables Enable while Pause remains available. The **Control readiness** sensor exposes the same report. Central Gas/CV thermostat scope and explicit loaded automations that can turn mapped entities off appear as separate warnings. Inspection cannot resolve device/area targets, templates, scripts or external device schedules; review these yourself. No automation or thermostat mode is changed by a check.
 
 ## Autonomous control and permission
 
-Choose **Configure → Autonomous control and permission**. The two visible run levels are **Advice only** and **Autonomous heating**. Read the short permission notice and acknowledge on/off and target-temperature changes to select Autonomous. Saving grants permission but does not enable the session switch. Enable it afterwards in the dashboard or through the integration's switch in HA; an HA notification confirms the new session. Restart/reload returns to Advice (control off).
+Choose **Configure → Heating mode**. The two visible run levels are **Advice only** and **Autonomous heating**. Read the short permission notice and acknowledge on/off and target-temperature changes to select Autonomous. Saving grants permission but does not enable the session switch. Enable it afterwards in the dashboard or through the integration's switch in HA; an HA notification confirms the new session. Restart/reload turns the session switch off; the selected heating mode and permission remain configured.
 
 Map climate entities directly. They must report Heat and Off support, single-target capability, Celsius units and temperature bounds. An Off device can be started without a reported off-state target. The selected source is put into Heat mode at the scheduled target; other sources are put into Off mode, with the old source stopped before the new one starts. Hybrid selects both. Manual changes pause control, including conflicting HA automations. On pause, previous modes and active targets are restored only while ownership can still be established. Missing optional step metadata no longer blocks otherwise valid devices.
 
-Configuration forms keep entity selection and comfort settings visible, with device profiles, forecast formats, room estimates and safety limits in named collapsible sections. No YAML/JSON or action scripts are required.
+Configuration forms contain just the everyday choices. Device profiles, forecast formats, room estimates and safety limits have their own Advanced screens with prefilled values. No YAML/JSON or action scripts are required.
 
 ## Startup and automatic recovery
 
@@ -79,6 +83,12 @@ Provider failures retry after 30 seconds, then 60, 120, 240 and at most 300 seco
 Choose `energyzero` to retrieve EnergyZero's `all_in_with_vat` series from its public price endpoint. Electricity uses quarter-hour intervals; gas uses gas-day intervals. The endpoint returns surrounding days, including tomorrow after publication. Only the explicitly all-in VAT-inclusive series is accepted; no wholesale series is substituted on failure.
 
 Contract surcharges remain configurable. The default gas carry period allows the latest published gas tariff to cover a limited part of a forward plan, matching the website's approach with an explicit bound. The carried tariff is an estimate, not a published next-day gas price.
+
+## Reusing HA weather and temperatures
+
+The room screen accepts a temperature `sensor.*` or a `climate.*` entity's measured `current_temperature`, in Celsius. It never uses the thermostat's target as the measured room temperature. One readable mapped climate is suggested when unambiguous; two possible readings require an explicit choice. Device bounds and reported target steps are checked directly. New setup suggests compatible comfort/setback defaults without changing device settings or overwriting saved targets.
+
+A single available hourly `weather.*` entity is selected during new setup. The room screen identifies the weather source; change it under **Advanced → Weather and room estimates**. HA's read-only `weather.get_forecasts` action supplies hourly temperatures. Source `fetched_at`, or otherwise the weather entity's `last_reported`, anchors freshness; querying again does not renew that source timestamp. The report time is a fallback and cannot independently prove provider freshness. An unavailable or stale selected HA forecast blocks fresh control instead of silently switching provider. Clear the weather selection to use Open-Meteo, initially at the HA location. No other weather integration's settings or credentials are changed.
 
 ## Room and limits
 

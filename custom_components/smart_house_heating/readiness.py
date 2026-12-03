@@ -4,9 +4,9 @@ from collections.abc import Mapping
 from datetime import timedelta
 
 from homeassistant.components.automation import DATA_COMPONENT
-from homeassistant.const import UnitOfTemperature
 
 from .checks import climate_issues, input_issues, issue
+from .input_validation import indoor_reading
 from .models import Settings
 
 
@@ -117,16 +117,10 @@ def _off_actions(value, mapped):
 def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=False, settings=None):
     # Import lazily to reuse the adapter's exact snapshot parsing. Its read-only
     # constructor and snapshot method send no services, storage or device I/O.
-    from .coordinator import HAClimateAdapter, finite
+    from .coordinator import HAClimateAdapter
 
     settings = settings or Settings.from_mapping(options)
-    state = hass.states.get(options.get("indoor_temperature_entity_id", ""))
-    inside = (
-        finite(state.state)
-        if state and state.attributes.get("unit_of_measurement") == UnitOfTemperature.CELSIUS
-        else None
-    )
-    updated = state.last_reported if state and inside is not None else None
+    inside, updated = indoor_reading(hass, options)
     problems = input_issues(
         now=now,
         prices_fresh=prices_fresh,
@@ -143,7 +137,7 @@ def control_readiness(hass, options, *, now, prices_fresh, recovery_pending=Fals
         problems.append(
             issue(
                 "autonomous_not_configured",
-                "Choose Autonomous control in Configure and acknowledge the on/off and temperature changes before enabling it.",
+                "Choose Autonomous heating under Configure → Heating mode and acknowledge the on/off and temperature changes before enabling it.",
             )
         )
     targets = [("setback", settings.setback_temperature), ("comfort", settings.target_temperature)]

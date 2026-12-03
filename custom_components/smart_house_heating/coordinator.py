@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from homeassistant.components import persistent_notification
 from homeassistant.components.climate import ClimateEntityFeature
-from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.const import ATTR_TEMPERATURE
 from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -20,10 +20,17 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN
 from .controller import ClimateSnapshot, SafeController
-from .input_validation import check_unit, data_timestamp, entity_prices
+from .ha_inputs import fetch_ha_weather
+from .input_validation import (
+    check_unit,
+    data_timestamp,
+    entity_prices,
+    indoor_reading,
+    resolve_price_options,
+)
 from .models import Forecast, PricePoint, Settings
 from .planner import build_plan
-from .providers import async_fetch_forecast, fetch_weather
+from .providers import async_fetch_forecast, fetch_energyzero, fetch_weather
 from .readiness import control_readiness
 
 _LOGGER = logging.getLogger(__name__)
@@ -201,6 +208,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
                 "indoor_temperature_entity_id",
                 "electricity_price_entity_id",
                 "gas_price_entity_id",
+                "weather_entity_id",
             )
         ]
         watched = [entity_id for entity_id in watched if entity_id]
@@ -230,38 +238,33 @@ class HeatingCoordinator(DataUpdateCoordinator):
         ]
 
     def indoor(self):
-        state = self.hass.states.get(self.options.get("indoor_temperature_entity_id", ""))
-        if (
-            state is None
-            or state.attributes.get("unit_of_measurement") != UnitOfTemperature.CELSIUS
-        ):
-            return None, None
-        return finite(state.state), state.last_reported
+        return indoor_reading(self.hass, self.options)
 
     def _local_forecast(self, now, weather, weather_fetched_at):
-        electricity = self.hass.states.get(self.options.get("electricity_price_entity_id", ""))
+        options = resolve_price_options(self.hass, self.options)
+        electricity = self.hass.states.get(options.get("electricity_price_entity_id", ""))
         if electricity is None or electricity.state in ("unknown", "unavailable"):
             raise ValueError("Electricity price sensor is unavailable")
-        unit = check_unit(electricity, self.options["electricity_price_factor"])
+        unit = check_unit(electricity, options["electricity_price_factor"])
         if unit:
             raise ValueError(unit[1])
-        points = entity_prices(electricity, self.options, now)
+        points = entity_prices(electricity, options, now)
         gas_points = ()
         updated, _ = data_timestamp(
-            electricity, self.options.get("electricity_fetched_at_attribute", "fetched_at")
+            electricity, options.get("electricity_fetched_at_attribute", "fetched_at")
         )
         if updated > now + timedelta(minutes=5):
             raise ValueError("Electricity source fetch timestamp is in the future")
         if self.settings.boiler:
-            gas = self.hass.states.get(self.options.get("gas_price_entity_id", ""))
+            gas = self.hass.states.get(options.get("gas_price_entity_id", ""))
             value = finite(gas.state) if gas else None
             if value is None:
                 raise ValueError("Gas price sensor is unavailable or not numeric")
-            unit = check_unit(gas, self.options["gas_price_factor"], gas=True)
+            unit = check_unit(gas, options["gas_price_factor"], gas=True)
             if unit:
                 raise ValueError(unit[1])
             gas_fetched, _ = data_timestamp(
-                gas, self.options.get("gas_fetched_at_attribute", "fetched_at")
+                gas, options.get("gas_fetched_at_attribute", "fetched_at")
             )
             if gas_fetched > now + timedelta(minutes=5):
                 raise ValueError("Gas price report timestamp is in the future")
@@ -271,9 +274,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
             # The planner labels every hour after this first hour estimated.
             start = gas_fetched.replace(minute=0, second=0, microsecond=0)
             gas_points = (
-                PricePoint(
-                    start, start + timedelta(hours=1), value * self.options["gas_price_factor"]
-                ),
+                PricePoint(start, start + timedelta(hours=1), value * options["gas_price_factor"]),
             )
         return Forecast(tuple(points), gas_points, tuple(weather), updated, weather_fetched_at)
 
@@ -283,7 +284,14 @@ class HeatingCoordinator(DataUpdateCoordinator):
         now = datetime.now(UTC)
         try:
             if self.options["price_source"] == "energyzero":
-                forecast = await async_fetch_forecast(self.session, self.settings, now)
+                if self.options.get("weather_entity_id"):
+                    prices, (weather, weather_fetched) = await asyncio.gather(
+                        fetch_energyzero(self.session, self.settings, now),
+                        fetch_ha_weather(self.hass, self.options["weather_entity_id"]),
+                    )
+                    forecast = Forecast(prices[0], prices[1], tuple(weather), now, weather_fetched)
+                else:
+                    forecast = await async_fetch_forecast(self.session, self.settings, now)
                 if (
                     not forecast.weather
                     or self.settings.heat_pump
@@ -293,13 +301,21 @@ class HeatingCoordinator(DataUpdateCoordinator):
                 ):
                     raise ValueError("Provider forecast has no data for an enabled source")
             else:
-                weather = await fetch_weather(self.session, self.settings, now)
+                if self.options.get("weather_entity_id"):
+                    weather, weather_fetched = await fetch_ha_weather(
+                        self.hass, self.options["weather_entity_id"]
+                    )
+                else:
+                    weather = await fetch_weather(self.session, self.settings, now)
+                    weather_fetched = now
                 if not weather:
                     raise ValueError("Weather provider returned no forecast intervals")
                 # Weather and mapped prices are independent inputs. Keep a
                 # successful weather fetch even when price entities are still
                 # unavailable; _rebuild reads those entities independently.
-                forecast = replace(self.forecast, weather=tuple(weather), weather_fetched_at=now)
+                forecast = replace(
+                    self.forecast, weather=tuple(weather), weather_fetched_at=weather_fetched
+                )
             if self._closing:
                 return self.plan
             self.forecast = forecast
@@ -307,7 +323,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
             self._provider_error = None
             self.update_interval = timedelta(minutes=15)
             self.last_error = None
-        except (ValueError, TypeError, KeyError, TimeoutError, OSError) as err:
+        except (ValueError, TypeError, KeyError, TimeoutError, OSError, HomeAssistantError) as err:
             if self._closing:
                 return self.plan
             self._provider_error = type(err).__name__
@@ -471,7 +487,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
             or self.options.get("autonomous_confirmed") is not True
         ):
             raise HomeAssistantError(
-                "Choose Autonomous control in Configure and acknowledge what it can change before enabling it."
+                "Choose Autonomous heating under Configure → Heating mode and acknowledge what it can change before enabling it."
             )
         # Rebuild from current states, then inspect every target without actions.
         async with self._tick_lock:
