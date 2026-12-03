@@ -181,7 +181,7 @@ def test_periodic_cycle_detects_missed_external_event_on_unowned_thermostat():
     [
         ({"prices_fresh": False}, "missing_or_stale_prices"),
         ({"indoor_temperature": None}, "missing_indoor_temperature"),
-        ({"indoor_updated_at": NOW - timedelta(seconds=301)}, "stale_indoor_temperature"),
+        ({"indoor_updated_at": NOW - timedelta(seconds=1801)}, "stale_indoor_temperature"),
         ({"indoor_updated_at": NOW + timedelta(minutes=1)}, "stale_indoor_temperature"),
         ({"indoor_temperature": 24}, "indoor_temperature_limit"),
         ({"indoor_temperature": 9}, "indoor_temperature_limit"),
@@ -587,5 +587,105 @@ def test_autonomous_accepts_optional_step_but_requires_reported_bounds_and_modes
         before = len(adapter.mode_writes)
         await controller.async_cycle(**cycle_values())
         assert not controller.armed and len(adapter.mode_writes) == before
+
+    run(scenario)
+
+
+def test_timeout_stop_intent_never_restores_heat_even_after_restart():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        controller = SafeController(adapter, autonomous=True)
+        await controller.async_arm()
+        await controller.async_cycle(**cycle_values())
+        adapter.fail_writes.add("climate.heat_pump")
+        await controller.async_stop_sources(
+            ["climate.boiler", "climate.heat_pump"], "temperature_timeout_off", now=NOW
+        )
+        assert not controller.armed
+        assert controller.journal["owned"]["climate.heat_pump"]["stop_only"]
+        adapter.fail_writes.clear()
+        restarted = SafeController(adapter, journal=controller.journal, autonomous=True)
+        await restarted.async_recover(now=NOW + timedelta(minutes=1))
+        assert all(state.hvac_mode == "off" for state in adapter.states.values())
+        assert not restarted.armed and not restarted.recovery_pending
+
+    run(scenario)
+
+
+def test_functional_test_exercises_modes_and_two_targets_and_restores():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        controller = SafeController(adapter, autonomous=True)
+        original = dict(adapter.states)
+        report = await controller.async_test_sources(list(adapter.states), 21, 10, 24)
+        assert all(
+            adapter.states[eid].hvac_mode == state.hvac_mode
+            and adapter.states[eid].target_temperature == state.target_temperature
+            for eid, state in original.items()
+        )
+        assert sum("acknowledged" in line for line in report) == 8
+        assert not controller.armed and not controller.recovery_pending
+        adapter.writes.clear()
+        await controller.async_arm()
+        report = await controller.async_test_sources(list(adapter.states), 21, 10, 24)
+        assert "Pause" in report[0] and not adapter.writes
+
+    run(scenario)
+
+
+def test_timeout_keeps_off_intent_while_an_earlier_heat_command_can_arrive_late():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        adapter.acknowledge = False
+        controller = SafeController(adapter, autonomous=True)
+        await controller.async_arm()
+        await controller.async_cycle(**cycle_values())
+        await controller.async_stop_sources(
+            ["climate.boiler", "climate.heat_pump"], "temperature_timeout_off", now=NOW
+        )
+        assert controller.journal["owned"]["climate.heat_pump"]["hold_stop"]
+        adapter.states["climate.heat_pump"] = replace(
+            adapter.states["climate.heat_pump"],
+            hvac_mode="heat",
+            target_temperature=21,
+            command_owned=True,
+        )
+        adapter.acknowledge = True
+        await controller.async_recover(now=NOW + timedelta(seconds=5))
+        assert adapter.states["climate.heat_pump"].hvac_mode == "off"
+        await controller.async_recover(now=NOW + timedelta(seconds=31))
+        assert not controller.recovery_pending and not controller.armed
+
+    run(scenario)
+
+
+def test_functional_test_preserves_external_change_and_reports_no_acknowledgement():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        controller = SafeController(adapter, autonomous=True)
+        original_write = adapter.write_state
+
+        async def change_externally(eid, mode, target):
+            await original_write(eid, mode, target)
+            if mode == "heat":
+                adapter.states[eid] = replace(
+                    adapter.states[eid], target_temperature=23, command_owned=False
+                )
+                controller.test_manual_entities.add(eid)
+
+        adapter.write_state = change_externally
+        report = await controller.async_test_sources(["climate.heat_pump"], 21, 10, 24)
+        assert any("failed" in line for line in report)
+        assert adapter.states["climate.heat_pump"].target_temperature == 23
+        assert not controller.recovery_pending and not controller.armed
+
+        adapter = AutonomousAdapter()
+        adapter.acknowledge = False
+        controller = SafeController(adapter, autonomous=True)
+        report = await controller.async_test_sources(
+            ["climate.heat_pump"], 21, 10, 24, acknowledgement_seconds=0.01
+        )
+        assert any("TimeoutError" in line for line in report)
+        assert not controller.armed and not controller.testing
 
     run(scenario)

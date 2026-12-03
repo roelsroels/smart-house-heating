@@ -105,7 +105,14 @@ async def environment(tmp_path):
         for i in range(48)
     )
     with (
-        patch("custom_components.smart_house_heating.coordinator.Store", return_value=store),
+        patch(
+            "custom_components.smart_house_heating.coordinator.Store",
+            side_effect=lambda *args: (
+                MagicMock(async_load=AsyncMock(return_value=None), async_save=AsyncMock())
+                if str(args[-1]).endswith(".history")
+                else store
+            ),
+        ),
         patch(
             "custom_components.smart_house_heating.coordinator.async_get_clientsession",
             return_value=MagicMock(),
@@ -304,7 +311,9 @@ async def test_future_gas_report_is_rejected_and_never_controls(environment):
     hass, coordinator, commands, _, now = environment
     hass.states.get("sensor.gas").last_reported = now + timedelta(minutes=6)
     with pytest.raises(ValueError, match="in the future"):
-        coordinator._local_forecast(now, coordinator.forecast.weather, now)
+        coordinator._local_gas(now, coordinator.options)
+    partial = coordinator._local_forecast(now, coordinator.forecast.weather, now)
+    assert partial.electricity and not partial.gas
     await coordinator.async_arm()
     assert not coordinator.controller.armed
     assert not coordinator.plan.slots
@@ -317,7 +326,7 @@ async def test_live_readiness_and_enable_refuse_all_reported_blockers_without_wr
     hass.states.async_set(airco.entity_id, "heat", {**airco.attributes, "min_temp": 18})
     nest = hass.states.get("climate.boiler")
     hass.states.async_set(nest.entity_id, "off", nest.attributes)
-    hass.states.get("sensor.room").last_reported = now - timedelta(seconds=301)
+    hass.states.get("sensor.room").last_reported = now - timedelta(seconds=1801)
     await coordinator.async_tick(now)
     assert coordinator.plan.slots  # Advice still works; control is a separate decision.
     report = coordinator.readiness(now)
@@ -730,4 +739,85 @@ async def test_existing_hourly_weather_is_read_only_and_keeps_source_age(environ
         await coordinator.async_refresh()
     assert coordinator.forecast.weather_fetched_at == fetched
     assert not coordinator.plan.slots and coordinator.plan.status == "stale_weather"
+    assert not commands
+
+
+async def test_temperature_timeout_stops_all_without_restarting_previous_cv(environment):
+    hass, coordinator, commands, _, now = environment
+    await coordinator.async_arm()
+    assert coordinator.controller.armed
+    hass.states.get("sensor.room").last_reported = now - timedelta(minutes=31)
+    await coordinator.async_tick(now)
+    assert not coordinator.controller.armed
+    assert coordinator.controller.reason == "temperature_timeout_off"
+    assert all(hass.states.get(eid).state == "off" for eid in ("climate.hp", "climate.boiler"))
+    assert coordinator.plan.slots  # Old room reading affects control, not advisory visibility.
+    attrs = HeatingSensor(coordinator, "plan_hours").extra_state_attributes
+    assert attrs["slots"] and attrs["current_inputs"]["inside_origin"] == "estimated"
+    await coordinator.async_pause()
+    await coordinator.async_tick(now + timedelta(seconds=30))
+    assert all(hass.states.get(eid).state == "off" for eid in ("climate.hp", "climate.boiler"))
+
+
+async def test_timeout_cheapest_fallback_stays_armed_and_other_limits_still_apply(environment):
+    hass, coordinator, _, _, now = environment
+    coordinator.options["temperature_timeout_action"] = "keep_cheapest"
+    await coordinator.async_arm()
+    state = hass.states.get("sensor.electricity")
+    hass.states.async_set(
+        state.entity_id,
+        "1.2",
+        {
+            **state.attributes,
+            "prices": [{**row, "price": 1.2} for row in state.attributes["prices"]],
+        },
+    )
+    hass.states.get("sensor.room").last_reported = now - timedelta(minutes=31)
+    await coordinator.async_tick(now)
+    assert (
+        coordinator.plan.slots[0].strategy == "gas"
+    )  # New economics don't replace the saved fallback source.
+    assert coordinator.controller.armed and coordinator.controller.reason == "temperature_fallback"
+    assert (
+        hass.states.get("climate.hp").state == "heat"
+        and hass.states.get("climate.boiler").state == "off"
+    )
+    assert coordinator.readiness(now)["ready"]
+    attrs = HeatingSensor(coordinator, "plan_hours").extra_state_attributes
+    assert not attrs["control"]["recovery_pending"]
+    await coordinator.async_tick(now + timedelta(hours=2))  # Other stale inputs still stop control.
+    assert (
+        not coordinator.controller.armed
+        and coordinator.controller.reason == "temperature_fallback_blocked"
+    )
+    assert all(hass.states.get(eid).state == "off" for eid in ("climate.hp", "climate.boiler"))
+
+
+async def test_missing_prices_keep_last_advice_and_history_cannot_enable_control(environment):
+    hass, coordinator, commands, _, now = environment
+    state = hass.states.get("sensor.gas")
+    hass.states.async_set(state.entity_id, "unavailable", state.attributes)
+    await coordinator.async_tick(now)
+    assert not coordinator.plan.slots
+    attrs = HeatingSensor(coordinator, "plan_hours").extra_state_attributes
+    assert attrs["advisory_slots"] and attrs["advisory_metrics"]
+    assert not attrs["control"]["readiness"]["ready"]
+    assert any("Gas" in issue for issue in attrs["input_validation"]["issues"])
+    await coordinator.async_arm()
+    assert not coordinator.controller.armed and not commands
+
+
+async def test_configuration_heating_test_uses_submitted_entities_and_restores(environment):
+    hass, coordinator, commands, _, _ = environment
+    report = await coordinator.async_test_controls(coordinator.options)
+    assert sum("acknowledged" in line for line in report) == 8
+    assert not coordinator.controller.armed and not coordinator.controller.recovery_pending
+    assert hass.states.get("climate.hp").state == "heat"
+    assert hass.states.get("climate.hp").attributes["temperature"] == 19
+    assert hass.states.get("climate.boiler").attributes["temperature"] == 18
+    assert {command.service for command in commands} == {"set_temperature", "set_hvac_mode"}
+    commands.clear()
+    data = {**coordinator.options, "heat_pump_entity_id": "climate.missing"}
+    report = await coordinator.async_test_controls(data)
+    assert any("climate.missing" in line and "unavailable" in line for line in report)
     assert not commands

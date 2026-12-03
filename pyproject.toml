@@ -1,6 +1,6 @@
 [project]
 name = "smart-house-heating"
-version = "0.5.0"
+version = "0.6.0"
 description = "Price-aware heating advice and supervised thermostat setpoints for Home Assistant"
 requires-python = ">=3.14.2"
 license = "MIT"

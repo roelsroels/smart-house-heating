@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 — Heating checks, timeout response and advice history
+
+- Add an explicitly confirmed Configure → Test heating action with progress, per-device Off/Heat/temperature acknowledgement checks, actionable results and conditional recovery.
+- Redirect Enable to the integration configuration page when autonomous permission is missing. Correct the misleading recovery-pending badge during normal armed operation.
+- Show two hours of persisted previous advice before the forward plan. Unknown history remains empty; historic advice is not reported as physical heater activity.
+- Default room-temperature age to 1800 seconds (30 minutes). Add all-off/pause (default) and keep-last-known-cheapest/autonomous timeout responses; other inputs and thermostat safeguards remain enforced. Stop recovery retries Off only.
+- Keep advice when a room reading expires and show clearly labelled cached advice/metrics when price/weather data fails. Preserve usable electricity data when gas input fails.
+- Add the Marketplace install badge and prepare catalog submission metadata/documentation.
+
+Update and restart HA, then refresh the browser/app. Review Heating mode → timeout response and Advanced → Control limits; existing age limits are retained. Configuration tests require an explicit confirmation and send real commands only when the user runs them.
+
 ## 0.5.0 — Simple setup with existing HA inputs
 
 - Reduce normal forms to sensor/entity choices, comfort/setback temperatures, weekly periods and heating mode. Move technical mapping, performance, corrections and limits to separate Advanced screens with visible defaults.

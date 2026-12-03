@@ -664,3 +664,37 @@ async def test_custom_forecast_can_be_repaired_during_initial_setup(flow_hass):
     assert good["data_schema"]({})["action"] == "continue"
     assert flow._data["price_format"] == "custom"
     assert (await flow.async_step_test_mapping({"action": "continue"}))["step_id"] == "schedule"
+
+
+async def test_heating_test_requires_confirmation_then_shows_progress_and_results(flow_hass):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    flow = options_flow(flow_hass, ha_prices())
+    import asyncio
+
+    gate = asyncio.Event()
+
+    async def device_test(*args):
+        await gate.wait()
+        return ["climate.airco: Off acknowledged"]
+
+    runtime = SimpleNamespace(
+        controller=SimpleNamespace(armed=False, recovery_pending=False, testing=False),
+        async_test_controls=AsyncMock(side_effect=device_test),
+    )
+    flow.config_entry.runtime_data = runtime
+    form = await flow.async_step_test_heating()
+    assert form["step_id"] == "test_heating" and not runtime.async_test_controls.called
+    form = await flow.async_step_test_heating({"confirm": False})
+    assert form["errors"]["base"] == "test_confirmation_required"
+    progress = await flow.async_step_test_heating({"confirm": True})
+    assert progress["step_id"] == "test_running"
+    gate.set()
+    await flow._heating_test_task
+    completed = await flow.async_step_test_running()
+    assert completed["step_id"] == "test_results"
+    results = await flow.async_step_test_results()
+    assert "Off acknowledged" in results["description_placeholders"]["results"]
+    assert (await flow.async_step_test_results({}))["step_id"] == "init"
+    assert not flow.config_entry.options
