@@ -854,7 +854,7 @@ class SafeController:
                             results.append(f"{eid}: {label} acknowledged by Home Assistant.")
                     except Exception as err:
                         results.append(
-                            f"{eid}: test failed ({type(err).__name__}: {err}). Check device availability, its HA integration, supported modes and competing automations."
+                            f"{eid}: test failed at {label} ({type(err).__name__}: {err}). Check device availability, its HA integration, supported modes and competing automations."
                         )
                         break
                     finally:
