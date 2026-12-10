@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 — Recorder attribute-size fix
+
+- Keep the cached advisory slots and metrics available on the live dashboard without storing them in Recorder, preventing the forward-plan sensor from exceeding Home Assistant's attribute-size limit.
+
 ## 0.6.0 — Heating checks, timeout response and advice history
 
 - Add an explicitly confirmed Configure → Test heating action with progress, per-device Off/Heat/temperature acknowledgement checks, actionable results and conditional recovery.

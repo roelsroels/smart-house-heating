@@ -38,6 +38,8 @@ class HeatingSensor(CoordinatorEntity, SensorEntity):
             "switches",
             "next_switch",
             "advanced_metrics",
+            "advisory_slots",
+            "advisory_metrics",
             "source_profiles",
             "current_inputs",
             "control",

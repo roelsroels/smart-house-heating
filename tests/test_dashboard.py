@@ -7,8 +7,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.components.recorder.db_schema import MAX_STATE_ATTRS_BYTES, StateAttributes
 from homeassistant.config_entries import ConfigEntries
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import Event, HomeAssistant, State
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -323,9 +325,34 @@ def test_extra_attributes_are_whitelisted_and_recording_excludes_large_tables():
         "slots",
         "switches",
         "advanced_metrics",
+        "advisory_slots",
+        "advisory_metrics",
         "source_profiles",
         "current_inputs",
     } <= HeatingSensor._unrecorded_attributes
+
+
+def test_full_advisory_remains_live_without_discarding_recorder_attributes():
+    settings = Settings()
+    item = coordinator(settings, slots=tuple(slot(settings, index) for index in range(24)))
+    item.last_advice = item.plan
+    attributes = build_dashboard_attributes(item, now=NOW)
+    state = State(
+        "sensor.forward_plan",
+        "24",
+        attributes,
+        state_info={"unrecorded_attributes": HeatingSensor._unrecorded_attributes},
+    )
+    event = Event(EVENT_STATE_CHANGED, {"entity_id": state.entity_id, "new_state": state})
+
+    encoded = StateAttributes.shared_attrs_bytes_from_event(event, None)
+    recorded = json.loads(encoded)
+    assert len(encoded) < MAX_STATE_ATTRS_BYTES
+    assert recorded["zone_name"] == "Woonkamer"
+    assert recorded["advisory_generated_at"] == NOW.isoformat()
+    assert "advisory_slots" not in recorded and "advisory_metrics" not in recorded
+    assert len(state.attributes["advisory_slots"]) == 24
+    assert state.attributes["advisory_metrics"]
 
 
 async def test_control_links_use_actual_renamed_registry_entities(tmp_path):
