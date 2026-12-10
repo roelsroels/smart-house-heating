@@ -21,6 +21,6 @@ DEFAULTS = {
     "prices_all_in_confirmed": False,
     "indoor_max_age_seconds": 1800,
     "temperature_timeout_action": "turn_off",
-    "min_dwell_seconds": 900,
+    "min_dwell_seconds": 0,
     "inside_temperature": 19.5,
 }

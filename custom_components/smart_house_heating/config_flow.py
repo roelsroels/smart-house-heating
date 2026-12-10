@@ -99,7 +99,7 @@ def validate_config(data: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Select forecast attributes or leave the field empty for current prices")
     for key, low, high in (
         ("indoor_max_age_seconds", 30, 14400),
-        ("min_dwell_seconds", 60, 7200),
+        ("min_dwell_seconds", 0, 7200),
         ("electricity_interval_minutes", 15, 60),
     ):
         value = normalized[key]
@@ -221,7 +221,7 @@ def schema(section: str, values: dict[str, Any]) -> vol.Schema:
         add("boiler_entity_id", entity("climate"), True)
         add("boiler_efficiency", number(0.1, 1.0, 0.01))
         add("gas_energy_kwh_m3", number(1, 20, 0.01))
-        add("min_dwell_seconds", number(60, 7200, 1))
+        add("min_dwell_seconds", number(0, 7200, 1))
     return vol.Schema(fields)
 
 

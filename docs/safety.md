@@ -18,7 +18,7 @@ The controller records original modes and active setpoints before commands. Ordi
 
 Choose mappings whose thermostat scope matches the configured room or zone. A central Gas/CV heating thermostat may affect other rooms. The integration does not infer hydraulic zones, shared plant behavior or downstream thermostat relationships, and cannot guarantee isolation of other rooms.
 
-The source dwell interval limits economic switching. Safety checks and manual override bypass it. Turning a schedule down to setback remains subject to regular recomputation; future plan entries are advice, not queued device commands.
+Source dwell is disabled by default (`0` seconds). When explicitly configured, the interval limits economic switching. Existing saved dwell settings are retained. Safety checks and manual override bypass it. Turning a schedule down to setback remains subject to regular recomputation; future plan entries are advice, not queued device commands.
 
 ## Conditions that release control
 

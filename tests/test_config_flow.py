@@ -13,6 +13,7 @@ from custom_components.smart_house_heating.config_flow import (
     SmartHouseHeatingFlow,
     SmartHouseHeatingOptionsFlow,
     schema,
+    ui_schema,
     validate_config,
 )
 from custom_components.smart_house_heating.const import DOMAIN
@@ -195,7 +196,7 @@ def test_energyzero_form_does_not_request_home_assistant_sensor_mappings():
         {"inside_temperature": True},
         {"inside_temperature": 41},
         {"indoor_max_age_seconds": 0},
-        {"min_dwell_seconds": 0},
+        {"min_dwell_seconds": -1},
         {"electricity_interval_minutes": 0},
         {"price_source": "unknown"},
         {"name": "  "},
@@ -698,3 +699,15 @@ async def test_heating_test_requires_confirmation_then_shows_progress_and_result
     assert "Off acknowledged" in results["description_placeholders"]["results"]
     assert (await flow.async_step_test_results({}))["step_id"] == "init"
     assert not flow.config_entry.options
+
+
+def test_dwell_can_be_disabled_in_advanced_control_limits_and_saved_values_are_retained():
+    assert validate_config(ha_prices())["min_dwell_seconds"] == 0
+    controls = ui_schema("safety", {})
+    assert controls({})["min_dwell_seconds"] == 0
+    assert controls({"min_dwell_seconds": 0})["min_dwell_seconds"] == 0
+    assert validate_config(ha_prices(min_dwell_seconds=0))["min_dwell_seconds"] == 0
+    assert ui_schema("safety", {"min_dwell_seconds": 900})({})["min_dwell_seconds"] == 900
+    assert validate_config(ha_prices(min_dwell_seconds=900))["min_dwell_seconds"] == 900
+    with pytest.raises(vol.Invalid):
+        controls({"min_dwell_seconds": -1})

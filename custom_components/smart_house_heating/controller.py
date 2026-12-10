@@ -89,7 +89,7 @@ class SafeController:
         adapter: ClimateAdapter,
         journal: dict[str, Any] | None = None,
         *,
-        min_dwell_seconds: float = 900,
+        min_dwell_seconds: float = 0,
         acknowledgement_seconds: float = 30,
         autonomous: bool = False,
     ) -> None:

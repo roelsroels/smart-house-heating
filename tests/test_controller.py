@@ -689,3 +689,23 @@ def test_functional_test_preserves_external_change_and_reports_no_acknowledgemen
         assert not controller.armed and not controller.testing
 
     run(scenario)
+
+
+def test_default_dwell_does_not_delay_planned_autonomous_source_change():
+    async def scenario():
+        adapter = AutonomousAdapter()
+        controller = SafeController(adapter, autonomous=True)
+        await controller.async_arm()
+        await controller.async_cycle(**cycle_values())
+        assert adapter.states["climate.heat_pump"].hvac_mode == "heat"
+        later = NOW + timedelta(minutes=1)
+        await controller.async_cycle(
+            **cycle_values(now=later, indoor_updated_at=later, selected_entities=["climate.boiler"])
+        )
+        assert controller.armed and controller.reason == "controlled"
+        assert adapter.mode_writes[-2:] == [
+            ("climate.heat_pump", "off", None),
+            ("climate.boiler", "heat", 21.0),
+        ]
+
+    run(scenario)

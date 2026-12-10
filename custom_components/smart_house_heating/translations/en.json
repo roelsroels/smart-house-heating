@@ -185,7 +185,7 @@
           "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
           "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
           "indoor_max_age_seconds": "Default: 1800 seconds (30 minutes). Choose what happens on timeout under Heating mode.",
-          "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
+          "min_dwell_seconds": "Default 0 disables the delay and follows planned source changes. Set a positive number to hold a source for at least that many seconds. New schedule temperatures and safety stops still apply immediately.",
           "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
           "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
         },
@@ -481,7 +481,7 @@
           "min_temperature": "Bounds configured targets. If the measured room temperature drops below this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. It is not independent frost protection.",
           "max_temperature": "Bounds configured targets. If the measured room temperature reaches this limit, optimization pauses and restores earlier targets where possible, preserving manual changes. Existing hardware protection remains necessary.",
           "indoor_max_age_seconds": "Default: 1800 seconds (30 minutes). Choose what happens on timeout under Heating mode.",
-          "min_dwell_seconds": "Minimum time before selecting a different active source. New schedule temperatures and safety stops still apply immediately.",
+          "min_dwell_seconds": "Default 0 disables the delay and follows planned source changes. Set a positive number to hold a source for at least that many seconds. New schedule temperatures and safety stops still apply immediately.",
           "max_data_age_minutes": "Electricity reports, fetched price data and weather must stay fresh. Gas tariff age has its own separate bound.",
           "max_gas_carry_hours": "The latest published gas tariff may be reused within this age limit. Future values are marked as estimates, not confirmed next-day gas prices. Use 0 to disable reuse."
         },

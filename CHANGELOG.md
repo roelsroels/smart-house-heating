@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.6.1 — Recorder attribute-size fix
+## 0.6.1 — Recorder fix and optional source dwell
 
-- Keep the cached advisory slots and metrics available on the live dashboard without storing them in Recorder, preventing the forward-plan sensor from exceeding Home Assistant's attribute-size limit.
+- Keep cached advisory slots and metrics available on the live dashboard without storing them in Recorder, preventing the forward-plan sensor from exceeding Home Assistant's attribute-size limit.
+- Disable source dwell by default (`0` seconds), so planned source changes are not delayed by a default hold period. Keep an optional positive delay under Advanced → Control limits and explain how to disable it in English/Dutch.
+- Allow `0` in both the configuration form and saved settings. Existing saved dwell values are preserved; set them to `0` to disable the delay on an existing installation.
+
+Update and restart Home Assistant, then refresh the browser/app. Review Advanced → Control limits if you want to disable an existing dwell setting. Autonomous control stays paused after restart until explicitly enabled.
 
 ## 0.6.0 — Heating checks, timeout response and advice history
 

@@ -185,7 +185,7 @@
           "min_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur onder deze grens daalt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Dit is geen zelfstandige vorstbeveiliging.",
           "max_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur deze grens bereikt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Bestaande hardwarebeveiliging blijft nodig.",
           "indoor_max_age_seconds": "Standaard 1800 seconden (30 minuten). De ingestelde reactie op een verlopen meting staat onder Verwarmingsmodus.",
-          "min_dwell_seconds": "Minimale wachttijd voordat een andere actieve bron wordt gekozen. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
+          "min_dwell_seconds": "Standaard 0 schakelt de wachttijd uit en volgt geplande bronwisselingen. Een positieve waarde houdt een bron minimaal zoveel seconden geselecteerd. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
           "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
           "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
         },
@@ -481,7 +481,7 @@
           "min_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur onder deze grens daalt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Dit is geen zelfstandige vorstbeveiliging.",
           "max_temperature": "Begrenst de ingestelde doelen. Als de gemeten kamertemperatuur deze grens bereikt, pauzeert de optimalisatie en worden eerdere doelen zo mogelijk hersteld. Handmatige wijzigingen blijven behouden. Bestaande hardwarebeveiliging blijft nodig.",
           "indoor_max_age_seconds": "Standaard 1800 seconden (30 minuten). De ingestelde reactie op een verlopen meting staat onder Verwarmingsmodus.",
-          "min_dwell_seconds": "Minimale wachttijd voordat een andere actieve bron wordt gekozen. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
+          "min_dwell_seconds": "Standaard 0 schakelt de wachttijd uit en volgt geplande bronwisselingen. Een positieve waarde houdt een bron minimaal zoveel seconden geselecteerd. Nieuwe planningstemperaturen en veiligheidsstops gelden direct.",
           "max_data_age_minutes": "Stroommeldingen, opgehaalde prijsdata en het weer moeten actueel blijven. Het gastarief heeft een eigen maximale geldigheidsduur.",
           "max_gas_carry_hours": "Het laatst gepubliceerde gastarief mag binnen deze leeftijdsgrens opnieuw worden gebruikt. Toekomstige waarden worden gemarkeerd als schattingen, niet als bevestigde gasprijzen voor morgen. Gebruik 0 om hergebruik uit te schakelen."
         },
