@@ -122,7 +122,7 @@ Enable **Heat pump** and/or **Gas/CV heating** for each room entry. At least one
 | Gas/CV heating climate entity | Optional for advice; separate `climate.*` mapping for control |
 | Gas/CV heating efficiency | Fraction `0.90` means 90% |
 | Gas energy content | `9.77 kWh/m³` |
-| Minimum source dwell | `900` seconds |
+| Minimum source dwell | `0` seconds (disabled); existing saved values are retained |
 
 All enabled sources need distinct supported climate mappings for control. Reusing an entity across entries is rejected. Devices must report support for Heat and Off, a single Celsius temperature target, and valid temperature ranges. An Off device does not need to expose its hidden target. Devices that require scripts, raw switches, dual setpoint ranges, or Fahrenheit are outside this release.
 
@@ -137,7 +137,7 @@ Map only thermostats whose scope matches the configured room or zone. A central 
 | COP correction (%) | `100` keeps the website's estimated curve; `90` reduces it by 10%. Use measured performance or suitable technical data to tune the estimate |
 | Gas/CV heating efficiency | Fraction of gas energy delivered as useful heat. `0.90` means 90%. Verify the basis in your equipment documentation; do not enter `90` into a fraction field |
 | Gas energy (kWh/m³) | Energy in a cubic metre of supplied gas. Check supplier/calorific-value information; it can vary by gas supply and accounting basis |
-| Minimum source dwell | Time before another economic source selection. It does not delay safety stops, manual pause or new schedule temperatures |
+| Minimum source dwell | `0` disables the delay. A positive value sets the minimum time before another economic source selection. It does not delay safety stops, manual pause or new schedule temperatures |
 
 The original website uses these examples, retained for context:
 
