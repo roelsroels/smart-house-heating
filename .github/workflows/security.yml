@@ -30,7 +30,11 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - name: Install supported Home Assistant and security tools
         run: python -m pip install 'homeassistant==2026.11.3' -r requirements-dev.txt
+      - name: Remove vulnerable legacy JSON backend from CI
+        run: python -m pip uninstall -y orjson
+      - name: Verify Home Assistant uses the patched JSON backend
+        run: python scripts/verify_json_backend.py
       - name: Analyze integration source
-        run: bandit -r custom_components
+        run: bandit -r custom_components scripts
       - name: Audit the installed Python dependency set
         run: pip-audit --local --progress-spinner off

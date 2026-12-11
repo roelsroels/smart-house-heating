@@ -6,7 +6,6 @@ import re
 from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import probatio as vol
 from homeassistant import config_entries
@@ -23,6 +22,7 @@ from .input_validation import (
 )
 from .models import ScheduleWindow, Settings, finite_number
 from .readiness import control_readiness, schedule_summary
+from .timezones import DEFAULT_TIME_ZONE, async_load_time_zones
 
 
 def number(low: float, high: float, step: float = 0.1):
@@ -367,10 +367,16 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 class MappingReadinessFlowMixin:
     """Display live, read-only checks before saving, without selecting suggestions."""
 
+    async def _async_load_time_zones(self, data):
+        self._time_zones = await async_load_time_zones(data.get("timezone", DEFAULT_TIME_ZONE))
+        return self._time_zones[1]
+
     async def async_step_test_mapping(self, user_input=None):
-        data = getattr(self, "_review_data", None) or validate_config(self._schedule_context())
+        data = getattr(self, "_review_data", None) or self._schedule_context()
+        await self._async_load_time_zones(data)
+        data = validate_config(data)
         now = datetime.now(UTC)
-        report = mapping_report(self.hass, data, now)
+        report = mapping_report(self.hass, data, now, time_zone=self._time_zones[1])
         if user_input is not None:
             action = user_input.get("action")
             if action == "custom_format":
@@ -397,9 +403,7 @@ class MappingReadinessFlowMixin:
                     f"Current electricity: {report.get('value')} {report['unit']}. Units checked automatically."
                 )
             if found.get("missing_at"):
-                until = datetime.fromisoformat(found["missing_at"]).astimezone(
-                    ZoneInfo(data["timezone"])
-                )
+                until = datetime.fromisoformat(found["missing_at"]).astimezone(self._time_zones[1])
                 lines.append(f"Prices available until {until:%a %H:%M}.")
         lines += [f"- {message}" for message in report["issues"]]
         lines += [
@@ -441,6 +445,7 @@ class MappingReadinessFlowMixin:
         if user_input is not None:
             data = {**data, **user_input}
             try:
+                await self._async_load_time_zones(data)
                 data = validate_config(data)
             except ValueError, TypeError, KeyError:
                 errors["base"] = "autonomous_confirmation_required"
@@ -461,9 +466,11 @@ class MappingReadinessFlowMixin:
             self._pending.update(data)
 
     async def async_step_control_readiness(self, user_input=None):
-        data = getattr(self, "_review_data", None) or validate_config(self._schedule_context())
+        data = getattr(self, "_review_data", None) or self._schedule_context()
+        await self._async_load_time_zones(data)
+        data = validate_config(data)
         now = datetime.now(UTC)
-        report = mapping_report(self.hass, data, now)
+        report = mapping_report(self.hass, data, now, time_zone=self._time_zones[1])
         ready = control_readiness(
             self.hass,
             data,
@@ -822,6 +829,7 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
                     else {}
                 ),
             }
+        await self._async_load_time_zones(self._data)
         return await self._step("user", "sources", user_input)
 
     async def async_step_custom_prices(self, user_input=None):
@@ -830,6 +838,7 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
         if user_input is not None:
             data = {**data, **user_input, "price_format": "custom"}
             try:
+                await self._async_load_time_zones(data)
                 data = validate_config(data)
             except ValueError, TypeError, KeyError:
                 errors["base"] = "invalid_configuration"
@@ -874,6 +883,7 @@ class SmartHouseHeatingFlow(ScheduleFlowMixin, config_entries.ConfigFlow, domain
             if section == "sources":
                 self._data = reuse_device_details(self.hass, self._data)
             try:
+                await self._async_load_time_zones(self._data)
                 if section == "user" and (
                     not isinstance(self._data.get("name"), str)
                     or not self._data["name"].strip()
@@ -913,6 +923,7 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
         self._pending = {}
 
     async def async_step_init(self, user_input=None):
+        await self._async_load_time_zones(self._schedule_context())
         self._read_only_check = True
         self._review_data = None
         self._mapping_next = "readiness"
@@ -982,6 +993,7 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
                 values.pop(key, None)
             try:
                 candidate = {**values, **user_input}
+                await self._async_load_time_zones(candidate)
                 if section == "custom_prices":
                     candidate["price_format"] = "custom"
                 elif section == "prices" and candidate.get(
@@ -1090,8 +1102,9 @@ class SmartHouseHeatingOptionsFlow(ScheduleFlowMixin, config_entries.OptionsFlow
     async def async_step_input_details(self, user_input=None):
         if user_input is not None:
             return await self.async_step_advanced()
+        await self._async_load_time_zones(self._schedule_context())
         data = validate_config(self._schedule_context())
-        report = mapping_report(self.hass, data, datetime.now(UTC))
+        report = mapping_report(self.hass, data, datetime.now(UTC), time_zone=self._time_zones[1])
         ready = control_readiness(
             self.hass,
             data,

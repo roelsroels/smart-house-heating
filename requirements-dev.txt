@@ -4,3 +4,9 @@ pytest-asyncio==1.5.0
 ruff==0.17.6
 bandit==1.9.4
 pip-audit==2.10.1
+
+# Patched JSON backend for the isolated HA test runtime. The shim redirects
+# transitive orjson imports; CI removes the vulnerable legacy distribution.
+# https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/
+meteorjson[orjson]==3.13.0
+meteorjson-orjson==0.1.0

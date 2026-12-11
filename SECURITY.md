@@ -13,3 +13,13 @@ Automatic control is an opt-in convenience and is not an independent frost, over
 CI performs Bandit analysis and audits the installed supported Home Assistant/test dependency environment with `pip-audit`. Findings should be investigated and patched; checks must not be disabled or advisories suppressed merely to obtain a passing badge. Changes to immutable action/image references should be verified against their owning upstream repository or registry. Tests and security checks should be required for the default branch where repository administration permits, preserving any existing protections.
 
 There is no production container image in this project. If one is introduced later, add the user's standard Trivy production-image scan for fixable HIGH and CRITICAL OS and language-package vulnerabilities, on pushes/PRs, weekly and manual dispatch, plus a linked live badge and required branch check.
+
+## Test runtime JSON backend
+
+The pinned HA test release declares `orjson==3.13.0`, which has unpatched vulnerabilities. Following [Trail of Bits’ transitive-dependency migration guidance](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/), the isolated development/CI environment installs pinned `meteorjson[orjson]` and `meteorjson-orjson`, then removes the original `orjson` distribution and code. Its startup import hook supplies the same API through the patched backend. This is a replacement, not an audit ignore: `pip-audit --local` still scans every installed distribution and fails on findings.
+
+Both test and security workflows run `scripts/verify_json_backend.py` in a fresh Python process before testing/auditing. It rejects a remaining legacy distribution or orphaned original module, verifies that HA's JSON helper and `orjson` imports use `meteorjson`, and exercises HA serialization/deserialization. The full integration suite then runs with that same backend.
+
+HA's dependency metadata still names the original package, so a plain `pip check` reports the intentionally excluded legacy requirement. The import verification and full suite validate the explicit compatibility replacement instead of pretending that metadata declaration changed. Installing more HA dependencies can restore the old distribution; rerun the documented removal and verification after development installs.
+
+This setup changes only development/CI, not HACS installation requirements or the user's HA core packages. Keep HA core updated using its supported update mechanism; installing this integration does not patch its host. The temporary fork's announced security-maintenance window ends on 31 May 2027; review this replacement before then and migrate when upstream provides a supported permanent solution.

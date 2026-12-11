@@ -711,3 +711,80 @@ def test_dwell_can_be_disabled_in_advanced_control_limits_and_saved_values_are_r
     assert validate_config(ha_prices(min_dwell_seconds=900))["min_dwell_seconds"] == 900
     with pytest.raises(vol.Invalid):
         controls({"min_dwell_seconds": -1})
+
+
+async def test_mapping_loads_uncached_user_zone_before_validation(
+    flow_hass, guard_cold_time_zone_reads
+):
+    state = flow_hass.states.get("sensor.electricity")
+    prices = state.attributes["prices"][:3]
+    flow_hass.states.async_set(
+        state.entity_id,
+        state.state,
+        {**state.attributes, "prices": prices, "today": prices, "tomorrow": []},
+    )
+    flow = SmartHouseHeatingFlow()
+    flow.hass = flow_hass
+    flow._data = ha_prices(timezone="Pacific/Chatham")
+    reads = guard_cold_time_zone_reads()
+    result = await flow.async_step_test_mapping()
+    missing = datetime.fromisoformat(prices[-1]["end"]).astimezone(flow._time_zones[1])
+    assert (
+        f"Prices available until {missing:%a %H:%M}."
+        in result["description_placeholders"]["results"]
+    )
+    assert len(reads) >= 2  # Default and configured zones both started cold.
+    assert (await flow.async_step_control_readiness())["step_id"] == "control_readiness"
+
+
+async def test_entry_setup_loads_cold_zones_before_model_validation(
+    flow_hass,
+    guard_cold_time_zone_reads,
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components.smart_house_heating import (
+        async_setup_entry,
+        coordinator,
+        frontend_registration,
+    )
+    from custom_components.smart_house_heating.models import Settings
+
+    raw = ha_prices(timezone="Pacific/Chatham")
+    entry = ConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=1,
+        data=raw,
+        options={},
+        source="user",
+        title="Cold zone",
+        unique_id=None,
+        discovery_keys=MappingProxyType({}),
+        subentries_data=[],
+    )
+    runtime = MagicMock(async_initialize=AsyncMock())
+
+    def create_runtime(hass, config_entry, options, *, time_zones):
+        runtime.time_zones = time_zones
+        runtime.settings = Settings.from_mapping(options)
+        return runtime
+
+    monkeypatch.setattr(coordinator, "HeatingCoordinator", create_runtime)
+    monkeypatch.setattr(frontend_registration, "async_register_frontend", AsyncMock())
+    monkeypatch.setattr(flow_hass.config_entries, "async_forward_entry_setups", AsyncMock())
+    reads = guard_cold_time_zone_reads()
+    assert await async_setup_entry(flow_hass, entry)
+    assert len(reads) >= 2
+    assert runtime.settings.timezone == "Pacific/Chatham"
+    assert str(runtime.time_zones[1]) == "Pacific/Chatham"
+    runtime.async_start.assert_called_once()
+
+
+@pytest.mark.parametrize("name", ["Invalid/TimeZone", "", None, True])
+async def test_unknown_or_invalid_timezone_is_rejected(name):
+    from custom_components.smart_house_heating.timezones import async_load_time_zones
+
+    with pytest.raises(ValueError):
+        await async_load_time_zones(name)

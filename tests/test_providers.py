@@ -185,3 +185,27 @@ async def test_disabled_source_does_not_fetch_its_price():
     assert electricity
     assert not gas
     assert len(session.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "at, expected_date",
+    [
+        (datetime(2026, 3, 28, 23, 30, tzinfo=UTC), "29-03-2026"),
+        (datetime(2026, 3, 29, 22, 30, tzinfo=UTC), "30-03-2026"),
+        (datetime(2026, 10, 24, 22, 30, tzinfo=UTC), "25-10-2026"),
+        (datetime(2026, 10, 25, 23, 30, tzinfo=UTC), "26-10-2026"),
+    ],
+)
+async def test_energyzero_loads_cold_zone_off_loop_and_keeps_dutch_date(
+    at,
+    expected_date,
+    guard_cold_time_zone_reads,
+):
+    # Construct settings first; the provider must independently handle a cold
+    # Amsterdam cache even when the heating schedule uses a different zone.
+    settings = Settings(timezone="America/New_York")
+    reads = guard_cold_time_zone_reads()
+    session = Session()
+    await fetch_energyzero(session, settings, at)
+    assert reads
+    assert all(call[1]["params"]["date"] == expected_date for call in session.calls)

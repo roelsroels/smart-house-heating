@@ -336,7 +336,13 @@ def build_dashboard_attributes(coordinator, *, now: datetime | None = None) -> d
         "assumptions",
     )
 
-    validation = mapping_report(coordinator.hass, options, now, suggestions=False)
+    validation = mapping_report(
+        coordinator.hass,
+        options,
+        now,
+        suggestions=False,
+        time_zone=getattr(coordinator, "time_zone", None),
+    )
     readiness = coordinator.readiness(now)
     moments = switch_moments(slots)
     controller = coordinator.controller

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.2 — Async timezones and patched test dependencies
+
+- Resolve configured timezones and the EnergyZero Amsterdam date zone with Home Assistant’s async timezone loader before use. Keep the resolved setup/flow zones alive for synchronous model validation and pass timezone objects to planning and input coverage checks.
+- Avoid first-load timezone database reads on the event loop, including setup and mapping checks in installations outside the Netherlands. Preserve local schedule, DST and Dutch provider-date behavior; reject unknown zones instead of falling back silently.
+- Add cold-cache regression checks that fail on event-loop timezone database parsing, plus provider dates around both DST transitions.
+- Replace vulnerable `orjson` code in the isolated HA test environment with pinned `meteorjson` and its compatibility shim. Verify the replacement in both workflows and keep the full dependency audit enforced. HACS runtime requirements and installed HA core packages are unchanged.
+
+Update and restart Home Assistant. Control remains paused until explicitly enabled.
+
 ## 0.6.1 — Recorder fix and optional source dwell
 
 - Keep cached advisory slots and metrics available on the live dashboard without storing them in Recorder, preventing the forward-plan sensor from exceeding Home Assistant's attribute-size limit.
