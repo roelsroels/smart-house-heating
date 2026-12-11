@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.components.recorder.db_schema import MAX_STATE_ATTRS_BYTES, StateAttributes
@@ -207,6 +208,7 @@ def test_old_indoor_sensor_is_labeled_estimated_and_gas_carry_is_explicit():
 
 def rebuildable_coordinator(**kwargs):
     item = coordinator(**kwargs)
+    item.time_zone = ZoneInfo(item.settings.timezone)
     item.options["price_source"] = "energyzero"
     item.forecast = Forecast(
         (PricePoint(HOUR, HOUR + timedelta(hours=1), 0.2),),

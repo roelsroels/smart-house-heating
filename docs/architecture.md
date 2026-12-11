@@ -64,3 +64,8 @@ The card does not optimize or directly command a thermostat. An explicitly enabl
 ## Follow-up scope
 
 Real-device adapters beyond compatible climate entities, gas forecast entity formats, multiple sources of the same kind, calibrated thermal storage, preheating, automatic source discovery and default-catalog submission are separate future work. They must preserve explicit ownership, bounded inputs and independent equipment protection.
+
+
+## Timezone loading
+
+Home Assistant entry setup and configuration flow entry points await `dt_util.async_get_time_zone` through `async_load_time_zones` before model validation. Both the model-default Amsterdam zone and configured schedule zone are kept alive for the lifetime of the coordinator/flow, so the independent models' synchronous timezone validation uses cached objects. Planning and input coverage receive the resolved timezone object. EnergyZero separately resolves Amsterdam asynchronously to choose the provider's Dutch calendar date, independently of the schedule zone. Unknown zones fail validation; they are not replaced with UTC.

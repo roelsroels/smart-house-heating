@@ -17,6 +17,7 @@ from custom_components.smart_house_heating.coordinator import HeatingCoordinator
 from custom_components.smart_house_heating.models import Forecast, WeatherPoint
 from custom_components.smart_house_heating.sensor import HeatingSensor
 from custom_components.smart_house_heating.switch import AutomaticControlSwitch
+from custom_components.smart_house_heating.timezones import async_load_time_zones
 
 
 @pytest.fixture
@@ -122,7 +123,9 @@ async def environment(tmp_path):
             AsyncMock(return_value=weather),
         ),
     ):
-        coordinator = HeatingCoordinator(hass, entry, options)
+        coordinator = HeatingCoordinator(
+            hass, entry, options, time_zones=await async_load_time_zones(options["timezone"])
+        )
         await coordinator.async_initialize()
         try:
             yield hass, coordinator, commands, store, now

@@ -30,11 +30,11 @@ def estimate_cop(outside: float, target: float, correction: float = 100) -> floa
     return min(5.4, max(1.8, cop * correction / 100))
 
 
-def temperature_at(settings: Settings, at: datetime) -> float:
+def temperature_at(settings: Settings, at: datetime, *, time_zone=None) -> float:
     """Apply local wall-clock schedules consistently across both DST folds."""
     if not settings.schedule:
         return settings.target_temperature
-    local = at.astimezone(ZoneInfo(settings.timezone))
+    local = at.astimezone(time_zone if time_zone is not None else ZoneInfo(settings.timezone))
     minute = local.weekday() * 1440 + local.hour * 60 + local.minute
     for window in settings.schedule:
         if any(start <= minute < end for start, end in window.intervals()):
@@ -158,7 +158,12 @@ def _gas_at(
 
 
 def build_plan(
-    settings: Settings, forecast: Forecast, now: datetime, inside_temperature: float
+    settings: Settings,
+    forecast: Forecast,
+    now: datetime,
+    inside_temperature: float,
+    *,
+    time_zone=None,
 ) -> Plan:
     """Return at most 24 contiguous covered hours, refreshing the current target.
 
@@ -202,7 +207,7 @@ def build_plan(
             electricity + settings.electricity_surcharge if electricity is not None else None
         )
         gas = gas + settings.gas_surcharge if gas is not None else None
-        target = temperature_at(settings, now if index == 0 else slot_start)
+        target = temperature_at(settings, now if index == 0 else slot_start, time_zone=time_zone)
         result = compute_snapshot(settings, electricity, gas, outside, inside, target)
         slots.append(
             PlanSlot(

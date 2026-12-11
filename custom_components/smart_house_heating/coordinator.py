@@ -166,12 +166,13 @@ class HAClimateAdapter:
 class HeatingCoordinator(DataUpdateCoordinator):
     """Poll clouds every 15 minutes; supervise control every minute and on state changes."""
 
-    def __init__(self, hass, entry, options):
+    def __init__(self, hass, entry, options, *, time_zones):
         super().__init__(
             hass, _LOGGER, name=DOMAIN, config_entry=entry, update_interval=timedelta(minutes=15)
         )
         self.entry = entry
         self.options = options
+        self._default_time_zone, self.time_zone = time_zones
         self.settings = Settings.from_mapping(options)
         self.session = async_get_clientsession(hass)
         self.store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.ownership")
@@ -388,7 +389,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
             "origin": origin,
             "generated_at": now,
         }
-        self.plan = build_plan(self.settings, self.forecast, now, inside)
+        self.plan = build_plan(self.settings, self.forecast, now, inside, time_zone=self.time_zone)
         if self.plan.slots:
             self.last_advice = self.plan
             self.last_advice_inputs = dict(self.planning_inputs)
@@ -627,7 +628,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
         settings = Settings.from_mapping(data)
         sources = settings.sources
         entities = [source.climate_entity_id for source in sources]
-        report = mapping_report(self.hass, data, datetime.now(UTC))
+        report = mapping_report(self.hass, data, datetime.now(UTC), time_zone=self.time_zone)
         results = ["Input check: " + message for message in report["issues"]]
         inside, updated = indoor_reading(self.hass, data)
         results.append(

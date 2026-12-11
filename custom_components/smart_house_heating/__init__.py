@@ -12,9 +12,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .config_flow import validate_config
     from .coordinator import HeatingCoordinator
     from .frontend_registration import async_register_frontend
+    from .timezones import DEFAULT_TIME_ZONE, async_load_time_zones
 
     try:
-        options = validate_config({**entry.data, **entry.options})
+        data = {**entry.data, **entry.options}
+        time_zones = await async_load_time_zones(data.get("timezone", DEFAULT_TIME_ZONE))
+        options = validate_config(data)
         mapped = {options.get(key) for key in ("heat_pump_entity_id", "boiler_entity_id")} - {
             None,
             "",
@@ -30,7 +33,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except (ValueError, TypeError, KeyError) as err:
         raise ConfigEntryError(str(err)) from err
     await async_register_frontend(hass)
-    coordinator = HeatingCoordinator(hass, entry, options)
+    coordinator = HeatingCoordinator(hass, entry, options, time_zones=time_zones)
     entry.runtime_data = coordinator
     await coordinator.async_initialize()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

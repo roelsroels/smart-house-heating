@@ -216,8 +216,9 @@ def coverage(points, now, timezone):
     if count == 24:
         return {"hours": count, "status": "ready", "missing_at": None}
     missing = start + timedelta(hours=count)
-    local = missing.astimezone(ZoneInfo(timezone))
-    today = now.astimezone(ZoneInfo(timezone)).date()
+    time_zone = ZoneInfo(timezone) if isinstance(timezone, str) else timezone
+    local = missing.astimezone(time_zone)
+    today = now.astimezone(time_zone).date()
     later = any(point.end > missing for point in points)
     status = "gap_today" if local.date() == today else "forecast_gap"
     if local.date() > today and local.hour == 0 and not later:
@@ -225,7 +226,7 @@ def coverage(points, now, timezone):
     return {"hours": count, "status": status, "missing_at": missing.isoformat()}
 
 
-def inspect_electricity(state, options, now):
+def inspect_electricity(state, options, now, *, time_zone=None):
     report = {
         "entity_id": state.entity_id if state else options.get("electricity_price_entity_id"),
         "value": state.state if state else None,
@@ -275,7 +276,9 @@ def inspect_electricity(state, options, now):
             )
     try:
         points = entity_prices(state, options, now)
-        report["coverage"] = coverage(points, now, options["timezone"])
+        report["coverage"] = coverage(
+            points, now, time_zone if time_zone is not None else options["timezone"]
+        )
         if not report["coverage"]["hours"]:
             report["issues"].append(
                 "No complete current-hour price coverage. A 15-minute current price is not a whole-hour tariff."
@@ -294,7 +297,7 @@ def inspect_electricity(state, options, now):
     return report
 
 
-def _mapping_report(hass, options, now, *, suggestions=True):
+def _mapping_report(hass, options, now, *, suggestions=True, time_zone=None):
     """Test a configured mapping; suggestions are parsed and never selected automatically."""
     if options["price_source"] != "home_assistant":
         return {
@@ -306,7 +309,10 @@ def _mapping_report(hass, options, now, *, suggestions=True):
             "suggestions": [],
         }
     report = inspect_electricity(
-        hass.states.get(options.get("electricity_price_entity_id", "")), options, now
+        hass.states.get(options.get("electricity_price_entity_id", "")),
+        options,
+        now,
+        time_zone=time_zone,
     )
     report["suggestions"] = []
     if suggestions and not report["ok"]:
@@ -332,7 +338,7 @@ def _mapping_report(hass, options, now, *, suggestions=True):
                         "electricity_end_key": end,
                         "electricity_value_key": value,
                     }
-                    tested = inspect_electricity(state, candidate, now)
+                    tested = inspect_electricity(state, candidate, now, time_zone=time_zone)
                     if tested["ok"]:
                         report["suggestions"].append(
                             {
@@ -399,7 +405,7 @@ def _mapping_report(hass, options, now, *, suggestions=True):
     return report
 
 
-def mapping_report(hass, options, now, *, suggestions=True):
+def mapping_report(hass, options, now, *, suggestions=True, time_zone=None):
     try:
         resolved = resolve_price_options(hass, options)
     except ValueError as err:
@@ -416,7 +422,9 @@ def mapping_report(hass, options, now, *, suggestions=True):
                     continue
                 try:
                     detected = detect_price_mapping(state)
-                    tested = inspect_electricity(state, {**options, **detected}, now)
+                    tested = inspect_electricity(
+                        state, {**options, **detected}, now, time_zone=time_zone
+                    )
                 except ValueError:
                     continue
                 if tested["ok"]:
@@ -433,7 +441,7 @@ def mapping_report(hass, options, now, *, suggestions=True):
                     if len(report["suggestions"]) >= 5:
                         break
         return report
-    report = _mapping_report(hass, resolved, now, suggestions=suggestions)
+    report = _mapping_report(hass, resolved, now, suggestions=suggestions, time_zone=time_zone)
     if resolved is not options:
         report["detected_mapping"] = {
             key: resolved[key]

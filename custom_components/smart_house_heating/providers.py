@@ -6,9 +6,9 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
+from homeassistant.util import dt as dt_util
 
 from .models import Forecast, PricePoint, Settings, WeatherPoint, finite_number
 
@@ -188,7 +188,10 @@ async def fetch_energyzero(
     session: ClientSession, settings: Settings, now: datetime
 ) -> tuple[tuple[PricePoint, ...], tuple[PricePoint, ...]]:
     """Fetch all published days around today, including tomorrow when present."""
-    local_date = now.astimezone(ZoneInfo("Europe/Amsterdam")).strftime("%d-%m-%Y")
+    time_zone = await dt_util.async_get_time_zone("Europe/Amsterdam")
+    if time_zone is None:
+        raise ProviderError("EnergyZero time zone Europe/Amsterdam is unavailable")
+    local_date = now.astimezone(time_zone).strftime("%d-%m-%Y")
 
     async def get(kind: str) -> tuple[PricePoint, ...]:
         payload = await _get_json(
