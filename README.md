@@ -129,14 +129,18 @@ Missing or stale prices/weather, invalid mappings, temperature-limit breaches or
 
 ## Development and security
 
+Run these commands only in an isolated development environment. The test runtime uses the patched `meteorjson` backend and its upstream compatibility shim, with the vulnerable legacy `orjson` package removed. These are development instructions; update an installed Home Assistant through its normal update process. See the [dependency migration details](SECURITY.md#test-runtime-json-backend).
+
 ```sh
 python3.14 -m venv .venv
 . .venv/bin/activate
 python -m pip install 'homeassistant==2026.11.3' -r requirements-dev.txt
+python -m pip uninstall -y orjson
+python scripts/verify_json_backend.py
 pytest -q
-ruff check custom_components tests
-ruff format --check custom_components tests
-bandit -r custom_components
+ruff check custom_components tests scripts
+ruff format --check custom_components tests scripts
+bandit -r custom_components scripts
 pip-audit --local --progress-spinner off
 node --test tests/frontend/*.test.mjs
 ```
