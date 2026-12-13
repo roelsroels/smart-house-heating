@@ -375,6 +375,53 @@ async def test_zero_gas_carry_still_allows_the_original_current_hour(home):
     assert mapping_report(home, options(max_gas_carry_hours=0), NOW)["ok"]
 
 
+async def test_cached_daily_gas_uses_published_validity_without_rewriting_fetch_time(home):
+    forecast(home)
+    gas = home.states.get("sensor.gas")
+    fetched = NOW - timedelta(hours=40)
+    end = HOUR + timedelta(hours=12)
+    home.states.async_set(
+        gas.entity_id,
+        gas.state,
+        {
+            **gas.attributes,
+            "fetched_at": fetched.isoformat(),
+            "valid_from": (end - timedelta(days=1)).isoformat(),
+            "valid_until": end.isoformat(),
+        },
+    )
+    report = mapping_report(home, options(max_gas_carry_hours=0), NOW)
+    assert report["ok"]
+    assert report["gas"]["age_seconds"] == 40 * 3600
+    assert report["gas"]["fetched_at"] == fetched.isoformat()
+    assert report["gas"]["validity_basis"] == "published_interval"
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"valid_from": HOUR.isoformat()},
+        {"valid_until": (HOUR + timedelta(days=1)).isoformat()},
+        {"valid_from": (HOUR - timedelta(days=1)).isoformat(), "valid_until": NOW.isoformat()},
+        {
+            "valid_from": (HOUR + timedelta(hours=1)).isoformat(),
+            "valid_until": (HOUR + timedelta(days=1)).isoformat(),
+        },
+        {"valid_from": "invalid", "valid_until": (HOUR + timedelta(days=1)).isoformat()},
+        {
+            "valid_from": HOUR.isoformat(),
+            "valid_until": (HOUR + timedelta(days=1)).isoformat(),
+            "fetched_at": (NOW + timedelta(minutes=6)).isoformat(),
+        },
+    ],
+)
+async def test_bad_published_gas_validity_cannot_fall_back_to_fresh_report(home, metadata):
+    forecast(home)
+    gas = home.states.get("sensor.gas")
+    home.states.async_set(gas.entity_id, gas.state, {**gas.attributes, **metadata})
+    assert not mapping_report(home, options(), NOW)["ok"]
+
+
 async def test_current_state_is_clipped_to_this_hour_even_with_long_explicit_validity(home):
     state = forecast(
         home, valid_from=HOUR.isoformat(), valid_to=(HOUR + timedelta(days=1)).isoformat()

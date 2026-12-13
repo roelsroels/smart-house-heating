@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3 — Cached daily gas tariff validity
+
+- Honour gas sensors' published `valid_from` / `valid_until` interval in mapping checks and planning, so a daily tariff fetched before its gas day starts is not incorrectly rejected by the fetch-age carry limit. Preserve the actual fetch timestamp, reject invalid/expired/future intervals, and never extend an explicit published expiry.
+
+Update and restart Home Assistant. Control remains paused until explicitly enabled.
+
 ## 0.6.2 — Async timezones and patched test dependencies
 
 - Resolve configured timezones and the EnergyZero Amsterdam date zone with Home Assistant’s async timezone loader before use. Keep the resolved setup/flow zones alive for synchronous model validation and pass timezone objects to planning and input coverage checks.

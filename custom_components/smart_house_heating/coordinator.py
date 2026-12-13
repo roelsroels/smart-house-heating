@@ -24,11 +24,12 @@ from .ha_inputs import fetch_ha_weather
 from .input_validation import (
     check_unit,
     data_timestamp,
+    entity_gas_price,
     entity_prices,
     indoor_reading,
     resolve_price_options,
 )
-from .models import Forecast, PricePoint, Settings
+from .models import Forecast, Settings
 from .planner import build_plan
 from .providers import async_fetch_forecast, fetch_energyzero, fetch_weather
 from .readiness import control_readiness
@@ -281,24 +282,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
 
     def _local_gas(self, now, options):
         gas = self.hass.states.get(options.get("gas_price_entity_id", ""))
-        value = finite(gas.state) if gas else None
-        if value is None:
-            raise ValueError("Gas price sensor is unavailable or not numeric")
-        unit = check_unit(gas, options["gas_price_factor"], gas=True)
-        if unit:
-            raise ValueError(unit[1])
-        gas_fetched, _ = data_timestamp(gas, options.get("gas_fetched_at_attribute", "fetched_at"))
-        if gas_fetched > now + timedelta(minutes=5):
-            raise ValueError("Gas price report timestamp is in the future")
-        # Gas tariffs commonly update once daily. Their independent age
-        # bound is max_gas_carry_hours, not electricity's polling interval.
-        # Anchor to the actual report so a rebuild cannot extend validity.
-        # The planner labels every hour after this first hour estimated.
-        start = gas_fetched.replace(minute=0, second=0, microsecond=0)
-        gas_points = (
-            PricePoint(start, start + timedelta(hours=1), value * options["gas_price_factor"]),
-        )
-        return gas_points
+        return (entity_gas_price(gas, options, now),)
 
     async def _async_update_data(self):
         if self._closing:
