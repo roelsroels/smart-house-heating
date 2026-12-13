@@ -63,7 +63,7 @@ The card does not optimize or directly command a thermostat. An explicitly enabl
 
 ## Follow-up scope
 
-Real-device adapters beyond compatible climate entities, gas forecast entity formats, multiple sources of the same kind, calibrated thermal storage, preheating, automatic source discovery and default-catalog submission are separate future work. They must preserve explicit ownership, bounded inputs and independent equipment protection.
+Real-device adapters beyond compatible climate entities, gas forecast formats beyond `all_in_prices`, multiple sources of the same kind, calibrated thermal storage, preheating, automatic source discovery and default-catalog submission are separate future work. They must preserve explicit ownership, bounded inputs and independent equipment protection.
 
 
 ## Timezone loading

@@ -13,6 +13,7 @@ from custom_components.smart_house_heating.config_flow import SmartHouseHeatingF
 from custom_components.smart_house_heating.input_validation import (
     coverage,
     data_timestamp,
+    entity_gas_prices,
     entity_prices,
     inspect_electricity,
     mapping_report,
@@ -395,6 +396,91 @@ async def test_cached_daily_gas_uses_published_validity_without_rewriting_fetch_
     assert report["gas"]["age_seconds"] == 40 * 3600
     assert report["gas"]["fetched_at"] == fetched.isoformat()
     assert report["gas"]["validity_basis"] == "published_interval"
+
+
+async def test_gas_mapping_reports_both_published_days_without_using_raw_market_cache(home):
+    forecast(home)
+    gas = home.states.get("sensor.gas")
+    boundary = HOUR + timedelta(hours=12)
+    current = {
+        "start": (boundary - timedelta(days=1)).isoformat(),
+        "end": boundary.isoformat(),
+        "price": 1.20,
+    }
+    tomorrow = {
+        "start": boundary.isoformat(),
+        "end": (boundary + timedelta(days=1)).isoformat(),
+        "price": 1.35,
+    }
+    attrs = {
+        **gas.attributes,
+        "valid_from": current["start"],
+        "valid_until": current["end"],
+        "all_in_prices": [current, tomorrow],
+        "prices": [{**current, "price": 0.40}, {**tomorrow, "price": 0.55}],
+    }
+    home.states.async_set(gas.entity_id, gas.state, attrs)
+    report = mapping_report(home, options(), NOW)
+    assert report["ok"]
+    assert report["gas"]["coverage"]["hours"] == 24
+    points = entity_gas_prices(home.states.get(gas.entity_id), options(), NOW)
+    assert [p.value for p in points] == [1.20, 1.35]
+    # Market-price cache rows cannot silently become an all-in forecast.
+    attrs.pop("all_in_prices")
+    home.states.async_set(gas.entity_id, gas.state, attrs)
+    assert len(entity_gas_prices(home.states.get(gas.entity_id), options(), NOW)) == 1
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        [{"start": (HOUR + timedelta(hours=12)).isoformat(), "price": 1.35}],
+        [
+            {
+                "start": (HOUR + timedelta(hours=11)).isoformat(),
+                "end": (HOUR + timedelta(days=1)).isoformat(),
+                "price": 1.35,
+            }
+        ],
+        [
+            {
+                "start": (HOUR + timedelta(hours=12)).isoformat(),
+                "end": (HOUR + timedelta(days=1)).isoformat(),
+                "price": "unknown",
+            }
+        ],
+        [
+            {
+                "start": (HOUR + timedelta(hours=12)).isoformat(),
+                "end": (HOUR + timedelta(days=1)).isoformat(),
+                "price": 1.35,
+                "fetched_at": (NOW + timedelta(minutes=6)).isoformat(),
+            }
+        ],
+        [
+            {
+                "start": (HOUR - timedelta(hours=12)).isoformat(),
+                "end": (HOUR + timedelta(hours=12)).isoformat(),
+                "price": 0.40,
+            }
+        ],
+    ],
+)
+async def test_invalid_or_conflicting_gas_forecast_cannot_enable_control(home, bad):
+    forecast(home)
+    gas = home.states.get("sensor.gas")
+    home.states.async_set(
+        gas.entity_id,
+        gas.state,
+        {
+            **gas.attributes,
+            "valid_from": (HOUR - timedelta(hours=12)).isoformat(),
+            "valid_until": (HOUR + timedelta(hours=12)).isoformat(),
+            "all_in_prices": bad,
+        },
+    )
+    assert not mapping_report(home, options(), NOW)["ok"]
 
 
 @pytest.mark.parametrize(

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from .models import PricePoint, Settings, finite_number
 from .planner import _gas_at, interval_average
-from .providers import ProviderError, _timestamp, parse_entity_electricity
+from .providers import ProviderError, _timestamp, _validate_intervals, parse_entity_electricity
 
 
 def data_timestamp(state, attribute="fetched_at"):
@@ -34,6 +34,38 @@ def entity_gas_price(state, options, now):
         return PricePoint(start, end, value * options["gas_price_factor"], allow_carry=False)
     start = fetched.replace(minute=0, second=0, microsecond=0)
     return PricePoint(start, start + timedelta(hours=1), value * options["gas_price_factor"])
+
+
+def entity_gas_prices(state, options, now):
+    """Append explicitly all-in future gas days, never raw market-price cache rows."""
+    current = entity_gas_price(state, options, now)
+    if "all_in_prices" not in state.attributes:
+        return (current,)
+    rows = state.attributes["all_in_prices"]
+    if not isinstance(rows, (list, tuple)):
+        raise ValueError("Gas all_in_prices must contain explicit start/end/price records")
+    fetched, _ = data_timestamp(state, options.get("gas_fetched_at_attribute", "fetched_at"))
+    points = [current]
+    for row in rows:
+        if not isinstance(row, Mapping):
+            raise ValueError("Gas forecast records must be objects")
+        record_fetched = _timestamp(row.get("fetched_at", fetched))
+        if record_fetched > now + timedelta(minutes=5):
+            raise ValueError("Gas forecast fetch timestamp is in the future")
+        point = PricePoint(
+            _timestamp(row.get("start")),
+            _timestamp(row.get("end")),
+            finite_number(row.get("price")) * options["gas_price_factor"],
+            allow_carry=False,
+        )
+        if point.end <= current.start:
+            continue
+        if point.start == current.start and point.end == current.end:
+            if not math.isclose(point.value, current.value, rel_tol=1e-9, abs_tol=0.0000051):
+                raise ValueError("Gas forecast conflicts with the current all-in tariff")
+            continue
+        points.append(point)
+    return _validate_intervals(points)
 
 
 def unit_factor(state, gas=False):
@@ -398,18 +430,25 @@ def _mapping_report(hass, options, now, *, suggestions=True, time_zone=None):
                 "freshness_basis": basis,
                 "age_seconds": (now - fetched).total_seconds(),
             }
-            point = entity_gas_price(gas, options, now)
+            gas_points = entity_gas_prices(gas, options, now)
+            point = next(
+                (point for point in gas_points if point.start <= now < point.end), gas_points[0]
+            )
             if not point.allow_carry:
                 report["gas"].update(
                     validity_basis="published_interval",
                     valid_from=point.start.isoformat(),
                     valid_until=point.end.isoformat(),
                 )
+            if "all_in_prices" in gas.attributes:
+                report["gas"]["coverage"] = coverage(
+                    gas_points, now, time_zone if time_zone is not None else settings.timezone
+                )
             hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
             if (
                 fetched > now + timedelta(minutes=5)
                 or _gas_at(
-                    (point,), hour, hour + timedelta(hours=1), options["max_gas_carry_hours"]
+                    gas_points, hour, hour + timedelta(hours=1), options["max_gas_carry_hours"]
                 )[0]
                 is None
             ):

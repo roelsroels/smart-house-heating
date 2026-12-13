@@ -24,7 +24,7 @@ from .ha_inputs import fetch_ha_weather
 from .input_validation import (
     check_unit,
     data_timestamp,
-    entity_gas_price,
+    entity_gas_prices,
     entity_prices,
     indoor_reading,
     resolve_price_options,
@@ -282,7 +282,7 @@ class HeatingCoordinator(DataUpdateCoordinator):
 
     def _local_gas(self, now, options):
         gas = self.hass.states.get(options.get("gas_price_entity_id", ""))
-        return (entity_gas_price(gas, options, now),)
+        return entity_gas_prices(gas, options, now)
 
     async def _async_update_data(self):
         if self._closing:

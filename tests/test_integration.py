@@ -327,6 +327,54 @@ async def test_cached_published_gas_is_valid_until_its_actual_expiry(environment
         coordinator._local_gas(end, coordinator.options)
 
 
+async def test_published_next_gas_day_restores_full_plan_at_correct_all_in_price(environment):
+    hass, coordinator, commands, _, now = environment
+    gas = hass.states.get("sensor.gas")
+    boundary = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=12)
+    fetched = now - timedelta(hours=40)
+    current = {
+        "start": (boundary - timedelta(days=1)).isoformat(),
+        "end": boundary.isoformat(),
+        "price": 1.20,
+        "fetched_at": fetched.isoformat(),
+    }
+    tomorrow = {
+        "start": boundary.isoformat(),
+        "end": (boundary + timedelta(days=1)).isoformat(),
+        "price": 1.35,
+        "fetched_at": (now - timedelta(hours=2)).isoformat(),
+    }
+    attrs = {
+        **gas.attributes,
+        "fetched_at": fetched.isoformat(),
+        "valid_from": current["start"],
+        "valid_until": current["end"],
+        "all_in_prices": [current, tomorrow],
+    }
+    hass.states.async_set(gas.entity_id, gas.state, attrs)
+    await coordinator.async_tick(now)
+    assert coordinator.plan.status == "ready"
+    assert len(coordinator.plan.slots) == 24
+    assert all(slot.gas_price == pytest.approx(1.20) for slot in coordinator.plan.slots[:12])
+    assert all(slot.gas_price == pytest.approx(1.35) for slot in coordinator.plan.slots[12:])
+    assert not any(slot.gas_estimated for slot in coordinator.plan.slots)
+    assert not commands
+    # A missing next day must shorten the plan, never fill with today's tariff.
+    attrs["all_in_prices"] = [current]
+    hass.states.async_set(gas.entity_id, gas.state, attrs)
+    await coordinator.async_tick(now)
+    assert len(coordinator.plan.slots) == 12
+    assert coordinator.plan.status == "limited_missing_gas"
+    # A real gap before tomorrow's record is also never bridged.
+    attrs["all_in_prices"] = [
+        current,
+        {**tomorrow, "start": (boundary + timedelta(hours=1)).isoformat()},
+    ]
+    hass.states.async_set(gas.entity_id, gas.state, attrs)
+    await coordinator.async_tick(now)
+    assert len(coordinator.plan.slots) == 12
+
+
 async def test_fresh_daily_gas_does_not_hide_stale_electricity(environment):
     hass, coordinator, commands, _, now = environment
     hass.states.get("sensor.electricity").last_reported = now - timedelta(minutes=61)
