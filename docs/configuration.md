@@ -52,7 +52,23 @@ If the provider uses a dictionary keyed by time, nested paths, a separate foreca
 
 Clear the forecast-attributes field to use the electricity sensor's numeric state. The source must expose explicit `valid_from`/`valid_to` or `start`/`end` timestamps. The actual interval is clipped to the current hour, never stretched: a 15-minute current price cannot cover the full hour. Without validity timestamps, mapping validation fails. Four quarter-hour forecast records can cover a whole hour; a lone current-state tariff cannot. The resulting plan contains at most one hour. It does not extend into a later hour merely because the same value remains in state storage.
 
-The gas entity supplies its current numeric tariff. When it exposes offset-aware `valid_from` and `valid_until` attributes, the published interval determines validity. A tariff fetched before its gas day starts remains usable throughout that interval without downloading it again or rewriting `fetched_at`. It is never carried past the published expiry. Missing, invalid, expired or future validity metadata blocks that reading. Without validity metadata, the tariff applies to its source fetch hour (HA report hour when fetch time is unknown), then may be carried forward within the configured gas-age bound and marked estimated. A gas forecast attribute adapter is outside this MVP.
+The gas entity supplies its current numeric tariff. When it exposes offset-aware `valid_from` and `valid_until` attributes, the published interval determines validity. A tariff fetched before its gas day starts remains usable throughout that interval without downloading it again or rewriting `fetched_at`. It is never carried past the published expiry. Missing, invalid, expired or future validity metadata blocks that reading. Without validity metadata, the tariff applies to its source fetch hour (HA report hour when fetch time is unknown), then may be carried forward within the configured gas-age bound and marked estimated.
+
+An optional `all_in_prices` attribute is read automatically from the same gas entity. Each record supplies offset-aware `start` and `end`, a numeric `price` in the entity's currency/volume unit, and optionally its original `fetched_at`. Prices must already include the same taxes and supplier fees as the current sensor value. The current record must agree with the sensor's published interval and price. The next published gas day extends the plan using its own tariff, with no carry beyond its end. Gaps remain gaps; a full 24-hour plan requires consecutive electricity, gas and weather coverage. Ordinary `prices` market-cache rows are not consumed as all-in gas forecasts.
+
+```yaml
+valid_from: "2026-12-13T06:00:00+01:00"
+valid_until: "2026-12-14T06:00:00+01:00"
+all_in_prices:
+  - start: "2026-12-13T06:00:00+01:00"
+    end: "2026-12-14T06:00:00+01:00"
+    price: 1.20
+    fetched_at: "2026-12-12T18:00:00+01:00"
+  - start: "2026-12-14T06:00:00+01:00"
+    end: "2026-12-15T06:00:00+01:00"
+    price: 1.35
+    fetched_at: "2026-12-13T18:00:00+01:00"
+```
 
 Freshness prefers the configured source timestamp attribute (`fetched_at` by default). Invalid or future-dated declared fetch times cannot be replaced by a fresh HA report. Old fetch times block electricity and gas without a published validity interval. When the source fetch attribute is absent, `last_reported` is used with a visible warning: it cannot prove the tariff was fetched again. Fetch time, HA report time and their separate ages appear under Advanced → Input details and checks and in dashboard Advanced metrics. Upstream metadata must still be trustworthy.
 

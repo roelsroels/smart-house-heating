@@ -58,6 +58,7 @@ The optional functional test can briefly start the mapped heaters. It checks HA 
 - Optionally retrieves EnergyZero's all-in VAT-inclusive electricity/gas prices directly. Reuses a selected HA hourly weather forecast, with Open-Meteo available when no HA weather entity is selected.
 - Preserves the website's estimated COP, heat-demand, Gas/CV heating efficiency and heat-cost calculations, including heat-pump/gas/hybrid recommendations.
 - Builds up to 24 consecutive hourly slots, including the current hour. The plan grows across midnight as soon as published next-day prices arrive. Missing electricity intervals are never filled with an invented tariff.
+- Uses a gas sensor's optional `all_in_prices` forecast automatically, switching to the published next gas-day tariff at its own start time. Daily prices can stay cached throughout their explicit validity period.
 - Tests selected price mappings against live entity data before setup/configuration can be saved. Source fetch time and HA report time are shown separately; successfully parsed alternatives are suggestions only.
 - Shows read-only control readiness, all scheduled thermostat range/step conflicts, and a complete weekly schedule before Enable. Advisory mode remains available when controls are blocked.
 - Applies a weekly local-time comfort schedule and setback temperature. Exposes prices, estimated heat costs, demand, COP, current advice, next source change, plan details and control status.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.4 — Published next-day gas forecasts
+
+- Read a gas sensor's optional `all_in_prices` forecast automatically, using each published gas day's own price and validity. Restore a full 24-hour plan when electricity, gas and weather cover the horizon, without carrying today's gas price across the boundary.
+- Keep market-price cache rows separate from all-in tariffs; apply the configured unit conversion once. Mapping checks show published gas coverage. Reject conflicting or overlapping records, invalid prices and future fetch timestamps; missing future gas days still shorten the plan.
+- Preserve daily caching, original fetch times and explicit published expiry.
+
+Update and restart Home Assistant. Control remains paused until explicitly enabled.
+
 ## 0.6.3 — Cached daily gas tariff validity
 
 - Honour gas sensors' published `valid_from` / `valid_until` interval in mapping checks and planning, so a daily tariff fetched before its gas day starts is not incorrectly rejected by the fetch-age carry limit. Preserve the actual fetch timestamp, reject invalid/expired/future intervals, and never extend an explicit published expiry.
