@@ -17,6 +17,25 @@ def data_timestamp(state, attribute="fetched_at"):
     return state.last_reported, "last_reported (source fetch time unknown)"
 
 
+def entity_gas_price(state, options, now):
+    """Use published validity when supplied; never renew a cached tariff's fetch time."""
+    value = finite_number(state.state if state else None)
+    unit = check_unit(state, options["gas_price_factor"], gas=True)
+    if unit:
+        raise ValueError(unit[1])
+    fetched, _ = data_timestamp(state, options.get("gas_fetched_at_attribute", "fetched_at"))
+    if fetched > now + timedelta(minutes=5):
+        raise ValueError("Gas price report timestamp is in the future")
+    if "valid_from" in state.attributes or "valid_until" in state.attributes:
+        start = _timestamp(state.attributes.get("valid_from"))
+        end = _timestamp(state.attributes.get("valid_until"))
+        if not start <= now < end:
+            raise ValueError("Gas tariff's published validity does not cover the current time")
+        return PricePoint(start, end, value * options["gas_price_factor"], allow_carry=False)
+    start = fetched.replace(minute=0, second=0, microsecond=0)
+    return PricePoint(start, start + timedelta(hours=1), value * options["gas_price_factor"])
+
+
 def unit_factor(state, gas=False):
     """Convert only explicit, supported currency/energy units."""
     raw = state.attributes.get("unit_of_measurement") if state else None
@@ -379,13 +398,14 @@ def _mapping_report(hass, options, now, *, suggestions=True, time_zone=None):
                 "freshness_basis": basis,
                 "age_seconds": (now - fetched).total_seconds(),
             }
-            start = fetched.replace(minute=0, second=0, microsecond=0)
+            point = entity_gas_price(gas, options, now)
+            if not point.allow_carry:
+                report["gas"].update(
+                    validity_basis="published_interval",
+                    valid_from=point.start.isoformat(),
+                    valid_until=point.end.isoformat(),
+                )
             hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
-            point = PricePoint(
-                start,
-                start + timedelta(hours=1),
-                finite_number(gas.state) * options["gas_price_factor"],
-            )
             if (
                 fetched > now + timedelta(minutes=5)
                 or _gas_at(

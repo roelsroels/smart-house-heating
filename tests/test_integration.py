@@ -299,6 +299,34 @@ async def test_local_gas_carry_bound_is_configurable(environment):
     assert not coordinator.plan.slots
 
 
+async def test_cached_published_gas_is_valid_until_its_actual_expiry(environment):
+    hass, coordinator, commands, _, now = environment
+    gas = hass.states.get("sensor.gas")
+    end = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=12)
+    fetched = now - timedelta(hours=40)
+    hass.states.async_set(
+        gas.entity_id,
+        gas.state,
+        {
+            **gas.attributes,
+            "fetched_at": fetched.isoformat(),
+            "valid_from": (end - timedelta(days=1)).isoformat(),
+            "valid_until": end.isoformat(),
+        },
+    )
+    await coordinator.async_tick(now)
+    assert coordinator.plan.slots[0].gas_price == pytest.approx(1.20)
+    assert not coordinator.plan.slots[0].gas_estimated
+    assert coordinator.forecast.gas[0].start == end - timedelta(days=1)
+    assert coordinator.forecast.gas[0].end == end
+    assert len(coordinator.plan.slots) == 12
+    assert coordinator.plan.status == "limited_missing_gas"
+    assert hass.states.get(gas.entity_id).attributes["fetched_at"] == fetched.isoformat()
+    assert not commands
+    with pytest.raises(ValueError, match="published validity"):
+        coordinator._local_gas(end, coordinator.options)
+
+
 async def test_fresh_daily_gas_does_not_hide_stale_electricity(environment):
     hass, coordinator, commands, _, now = environment
     hass.states.get("sensor.electricity").last_reported = now - timedelta(minutes=61)

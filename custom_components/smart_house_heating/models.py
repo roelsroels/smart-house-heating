@@ -288,6 +288,7 @@ class PricePoint:
     start: datetime
     end: datetime
     value: float
+    allow_carry: bool = True
 
     def __post_init__(self) -> None:
         _aware(self.start)

@@ -152,6 +152,8 @@ def _gas_at(
     if not ordered or start < ordered[-1].end:
         return None, False
     latest = ordered[-1]
+    if not latest.allow_carry:
+        return None, False
     if end > latest.start + timedelta(hours=max_age_hours):
         return None, False
     return finite_number(latest.value), True
