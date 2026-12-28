@@ -8,7 +8,7 @@
 [![Security](https://github.com/roelsroels/smart-house-heating/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/security.yml)
 [![HACS and hassfest](https://github.com/roelsroels/smart-house-heating/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/validate.yml)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11.3%2B-blue)](https://www.home-assistant.io/)
-[![HACS custom repository](https://img.shields.io/badge/HACS-custom%20repository-blue)](https://hacs.dev/docs/faq/custom_repositories/)
+[![HACS default catalog](https://img.shields.io/badge/HACS-default%20catalog-blue)](https://github.com/roelsroels/smart-house-heating#install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
 Compare electricity and gas heat costs, see a rolling heating plan, and optionally let Home Assistant adjust the setpoints of explicitly selected thermostats.
@@ -70,17 +70,13 @@ This compares estimated costs per scheduled hour. It does not model a building's
 <!-- ha-marketplace:exclude-start -->
 ## Install
 
-Requires Home Assistant **2026.11.3 or newer** and its Python 3.14 runtime. Automated runtime tests currently target **2026.11.3**. This is a custom repository, not a claim of inclusion in the default Marketplace/HACS catalog.
+1. Open **HACS** and search for **Smart house heating**.
+2. Select **Smart house heating**, choose **Download**, then restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration** and select **Smart house heating**.
 
-For Home Assistant 2026.11's Marketplace, open **Settings → Marketplace → Add from link** and enter:
+Smart house heating is in the default HACS catalog and requires **Home Assistant 2026.11.3 or newer**.
 
-```text
-https://github.com/roelsroels/smart-house-heating
-```
-
-For an existing HACS installation, add that URL under **Custom repositories**, choose **Integration**, and download **Smart house heating**. Follow the install/restart prompt, then open **Settings → Devices & services → Add integration → Smart house heating**.
-
-For manual installation, copy `custom_components/smart_house_heating` to your Home Assistant configuration directory's `custom_components` folder, restart Home Assistant, then add the integration.
+**Manual installation** — Copy `custom_components/smart_house_heating` into the `custom_components` folder in your Home Assistant configuration directory. Restart Home Assistant, then follow step 3.
 
 <!-- ha-marketplace:exclude-end -->
 
@@ -130,19 +126,22 @@ Missing or stale prices/weather, invalid mappings, temperature-limit breaches or
 
 ## Development and security
 
-Run these commands only in an isolated development environment. The test runtime uses the patched `meteorjson` backend and its upstream compatibility shim, with the vulnerable legacy `orjson` package removed. These are development instructions; update an installed Home Assistant through its normal update process. See the [dependency migration details](SECURITY.md#test-runtime-json-backend).
+Run these commands only in an isolated development environment. The test runtime uses the `meteorjson` compatibility shim and a [patched Pillow source build](SECURITY.md#test-runtime-pillow). Building Pillow requires a C compiler and development headers for JPEG and zlib. Update a running Home Assistant installation through its normal update process.
 
 ```sh
 python3.14 -m venv .venv
 . .venv/bin/activate
 python -m pip install 'homeassistant==2026.11.3' -r requirements-dev.txt
 python -m pip uninstall -y orjson
+python -m pip install --no-deps -r requirements-ci-overrides.txt
+python scripts/verify_pillow.py
 python scripts/verify_json_backend.py
 pytest -q
 ruff check custom_components tests scripts
 ruff format --check custom_components tests scripts
 bandit -r custom_components scripts
 pip-audit --local --progress-spinner off
+pip-audit --local --vulnerability-service osv --strict --progress-spinner off
 node --test tests/frontend/*.test.mjs
 ```
 
