@@ -126,19 +126,22 @@ Missing or stale prices/weather, invalid mappings, temperature-limit breaches or
 
 ## Development and security
 
-Run these commands only in an isolated development environment. The test runtime uses the patched `meteorjson` backend and its upstream compatibility shim, with the vulnerable legacy `orjson` package removed. These are development instructions; update an installed Home Assistant through its normal update process. See the [dependency migration details](SECURITY.md#test-runtime-json-backend).
+Run these commands only in an isolated development environment. The test runtime uses the `meteorjson` compatibility shim and a [patched Pillow source build](SECURITY.md#test-runtime-pillow). Building Pillow requires a C compiler and development headers for JPEG and zlib. Update a running Home Assistant installation through its normal update process.
 
 ```sh
 python3.14 -m venv .venv
 . .venv/bin/activate
 python -m pip install 'homeassistant==2026.11.3' -r requirements-dev.txt
 python -m pip uninstall -y orjson
+python -m pip install --no-deps -r requirements-ci-overrides.txt
+python scripts/verify_pillow.py
 python scripts/verify_json_backend.py
 pytest -q
 ruff check custom_components tests scripts
 ruff format --check custom_components tests scripts
 bandit -r custom_components scripts
 pip-audit --local --progress-spinner off
+pip-audit --local --vulnerability-service osv --strict --progress-spinner off
 node --test tests/frontend/*.test.mjs
 ```
 

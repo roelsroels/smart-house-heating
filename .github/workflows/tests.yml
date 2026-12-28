@@ -27,11 +27,17 @@ jobs:
         with:
           python-version: '3.14'
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: |
+            requirements-dev.txt
+            requirements-ci-overrides.txt
       - name: Install supported Home Assistant and development tools
         run: python -m pip install 'homeassistant==2026.11.3' -r requirements-dev.txt
       - name: Remove vulnerable legacy JSON backend from CI
         run: python -m pip uninstall -y orjson
+      - name: Install and verify the upstream Pillow fix
+        run: |
+          python -m pip install --no-deps -r requirements-ci-overrides.txt
+          python scripts/verify_pillow.py
       - name: Verify Home Assistant uses the patched JSON backend
         run: python scripts/verify_json_backend.py
       - name: Lint

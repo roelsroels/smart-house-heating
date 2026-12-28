@@ -14,6 +14,12 @@ CI performs Bandit analysis and audits the installed supported Home Assistant/te
 
 There is no production container image in this project. If one is introduced later, add the user's standard Trivy production-image scan for fixable HIGH and CRITICAL OS and language-package vulnerabilities, on pushes/PRs, weekly and manual dispatch, plus a linked live badge and required branch check.
 
+## Test runtime Pillow
+
+Home Assistant 2026.11.3 pins Pillow 13.0.0, which is affected by [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9). After installing Home Assistant, both CI jobs replace that pin with the checksum-verified source from [Pillow's upstream fix](https://github.com/python-pillow/Pillow/pull/10641). A regression check exercises the patched ImageMath operations. This override only applies to isolated development and CI environments. Home Assistant's package metadata still requests 13.0.0.
+
+The PyPI audit skips unpublished versions. A second, strict OSV audit checks the installed environment including the Pillow source build. Once the supported Home Assistant test release pins a fixed version, remove the override and its build-specific version check. Installing this integration does not update Pillow in Home Assistant.
+
 ## Test runtime JSON backend
 
 The pinned HA test release declares `orjson==3.13.0`, which has unpatched vulnerabilities. Following [Trail of Bits’ transitive-dependency migration guidance](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/), the isolated development/CI environment installs pinned `meteorjson[orjson]` and `meteorjson-orjson`, then removes the original `orjson` distribution and code. Its startup import hook supplies the same API through the patched backend. This is a replacement, not an audit ignore: `pip-audit --local` still scans every installed distribution and fails on findings.
