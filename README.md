@@ -6,9 +6,9 @@
 
 [![Tests](https://github.com/roelsroels/smart-house-heating/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/tests.yml)
 [![Security](https://github.com/roelsroels/smart-house-heating/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/security.yml)
-[![HACS and hassfest](https://github.com/roelsroels/smart-house-heating/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/roelsroels/smart-house-heating/actions/workflows/validate.yml)
+[![Marketplace and hassfest](https://img.shields.io/github/actions/workflow/status/roelsroels/smart-house-heating/validate.yml?branch=main&label=Marketplace%20and%20hassfest)](https://github.com/roelsroels/smart-house-heating/actions/workflows/validate.yml)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11.3%2B-blue)](https://www.home-assistant.io/)
-[![HACS default catalog](https://img.shields.io/badge/HACS-default%20catalog-blue)](https://github.com/roelsroels/smart-house-heating#install)
+[![Marketplace default catalog](https://img.shields.io/badge/Marketplace-default%20catalog-blue)](https://github.com/roelsroels/smart-house-heating#install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
 Compare electricity and gas heat costs, see a rolling heating plan, and optionally let Home Assistant adjust the setpoints of explicitly selected thermostats.
@@ -70,13 +70,12 @@ This compares estimated costs per scheduled hour. It does not model a building's
 <!-- ha-marketplace:exclude-start -->
 ## Install
 
-1. Open **HACS** and search for **Smart house heating**.
-2. Select **Smart house heating**, choose **Download**, then restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration** and select **Smart house heating**.
+1. Go to **Settings → Marketplace** (HACS) and search for **Smart house heating**.
+2. Select **Smart house heating**, choose **Install**, and follow the setup prompts.
 
-Smart house heating is in the default HACS catalog and requires **Home Assistant 2026.11.3 or newer**.
+Smart house heating is in the default Marketplace catalog and requires **Home Assistant 2026.11.3 or newer**. You can start setup immediately after installation. Restart Home Assistant after updates.
 
-**Manual installation** — Copy `custom_components/smart_house_heating` into the `custom_components` folder in your Home Assistant configuration directory. Restart Home Assistant, then follow step 3.
+**Manual installation** — Copy `custom_components/smart_house_heating` into the `custom_components` folder in your Home Assistant configuration directory. Restart Home Assistant, then go to **Settings → Devices & services → Add integration** and select **Smart house heating**.
 
 <!-- ha-marketplace:exclude-end -->
 
@@ -145,6 +144,6 @@ pip-audit --local --vulnerability-service osv --strict --progress-spinner off
 node --test tests/frontend/*.test.mjs
 ```
 
-CI runs Python and dashboard JavaScript tests, static Python security analysis, dependency auditing, HACS validation and hassfest on pushes/PRs to `main`, weekly and on demand. The dashboard has no external JavaScript dependencies or CDN calls. Action code and validator images use immutable references, jobs have bounded runtime, and repository permissions are read-only. Badges describe these checks, not a safety certification or an upstream review. This project ships a custom integration and no production container image; there is no hosting rebuild or container deployment step. Restart Home Assistant and refresh its frontend after updates.
+CI runs Python and dashboard JavaScript tests, static Python security analysis, dependency auditing, Marketplace validation and hassfest on pushes/PRs to `main`, weekly and on demand. The dashboard has no external JavaScript dependencies or CDN calls. Action code and validator images use immutable references, jobs have bounded runtime, and repository permissions are read-only. Badges describe these checks, not a safety certification or an upstream review. This project ships a custom integration and no production container image; there is no hosting rebuild or container deployment step. Restart Home Assistant and refresh its frontend after updates.
 
 [Architecture and parity notes](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Report an issue](https://github.com/roelsroels/smart-house-heating/issues)
